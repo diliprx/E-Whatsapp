@@ -7,6 +7,7 @@ import com.freshmart.finance.LedgerService;
 import com.freshmart.identity.AdminPrincipal;
 import com.freshmart.orders.OrderService;
 import com.freshmart.orders.OrderStatus;
+import com.freshmart.purchasing.CogsService;
 import com.freshmart.store.StoreContext;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -38,9 +39,10 @@ public class PaymentService {
     private final LedgerService ledger;
     private final AuditService audit;
     private final Clock clock;
+    private final CogsService cogs;
 
-    public PaymentService(JdbcClient jdbc, OrderService orders, LedgerService ledger, AuditService audit, Clock clock) {
-        this.jdbc = jdbc; this.orders = orders; this.ledger = ledger; this.audit = audit; this.clock = clock;
+    public PaymentService(JdbcClient jdbc, OrderService orders, LedgerService ledger, AuditService audit, Clock clock, CogsService cogs) {
+        this.jdbc = jdbc; this.orders = orders; this.ledger = ledger; this.audit = audit; this.clock = clock; this.cogs = cogs;
     }
 
     // ------------------------------------------------------------------ customer claim (internal API, WhatsApp flow in Phase 5)
@@ -107,6 +109,7 @@ public class PaymentService {
         ledger.post("payment", paymentId, "RECEIPT", "Sale " + order.orderNo(), p.userId(), List.of(
                 LedgerService.Line.dr(asset, order.total()), LedgerService.Line.cr(Accounts.SALES, netSales),
                 LedgerService.Line.cr(Accounts.GST_PAYABLE, order.taxIncluded()), LedgerService.Line.cr(Accounts.DELIVERY_INCOME, order.deliveryFee())));
+        cogs.recordSale(pay.orderId(), p.userId());                     // freeze cost of goods sold in the same transaction
         audit.record(p.userId(), p.email(), "PAYMENT_VERIFIED", "payment", paymentId.toString(),
                 Map.of("orderId", pay.orderId().toString(), "orderNo", order.orderNo(), "amount", amount, "method", pay.method(), "source", pay.source(), "bankReference", String.valueOf(ref)));
         return get(store, paymentId);

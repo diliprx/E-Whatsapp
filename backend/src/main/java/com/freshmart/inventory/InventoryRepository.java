@@ -36,6 +36,31 @@ public class InventoryRepository {
                 .query((rs, n) -> new Stock(rs.getBigDecimal(1), rs.getBigDecimal(2))).optional();
     }
 
+    public Optional<BigDecimal> avgCost(UUID store, UUID product) {
+        return jdbc.sql("SELECT avg_cost FROM inventory WHERE product_id=:p AND store_id=:s AND avg_cost IS NOT NULL").param("p", product).param("s", store).query(BigDecimal.class).optional();
+    }
+
+    /** Adds stock and re-averages cost: (onHand x currentAvg + qty x unit) / (onHand + qty). Un-costed existing stock is valued at std (or this unit cost). */
+    public Stock receiveCosted(UUID store, UUID product, BigDecimal qty, BigDecimal unitCost, BigDecimal stdCost) {
+        return jdbc.sql("""
+                UPDATE inventory SET on_hand_qty = on_hand_qty + :q,
+                  avg_cost = round((on_hand_qty * coalesce(avg_cost, CAST(:std AS numeric), :u) + :q * :u) / (on_hand_qty + :q), 6), version = version + 1
+                WHERE product_id=:p AND store_id=:s RETURNING on_hand_qty, reserved_qty""")
+                .param("q", qty).param("u", unitCost).param("std", stdCost).param("p", product).param("s", store)
+                .query((rs, n) -> new Stock(rs.getBigDecimal(1), rs.getBigDecimal(2))).single();
+    }
+
+    /** Reverses a costed receipt (void). Only possible while the units are still free (not sold, not reserved). */
+    public Optional<Stock> unreceiveCosted(UUID store, UUID product, BigDecimal qty, BigDecimal unitCost) {
+        return jdbc.sql("""
+                UPDATE inventory SET on_hand_qty = on_hand_qty - :q,
+                  avg_cost = CASE WHEN avg_cost IS NULL OR on_hand_qty - :q <= 0 THEN avg_cost
+                                  ELSE greatest(round((on_hand_qty * avg_cost - :q * :u) / (on_hand_qty - :q), 6), 0) END, version = version + 1
+                WHERE product_id=:p AND store_id=:s AND on_hand_qty - :q >= reserved_qty AND on_hand_qty - :q >= 0 RETURNING on_hand_qty, reserved_qty""")
+                .param("q", qty).param("u", unitCost).param("p", product).param("s", store)
+                .query((rs, n) -> new Stock(rs.getBigDecimal(1), rs.getBigDecimal(2))).optional();
+    }
+
     public Optional<Stock> reserve(UUID store, UUID product, BigDecimal qty) {
         return jdbc.sql("""
                 UPDATE inventory SET reserved_qty = reserved_qty + :q, version = version + 1

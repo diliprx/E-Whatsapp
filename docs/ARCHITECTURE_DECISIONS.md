@@ -49,3 +49,11 @@ Accepted. A customer claim extends the order/reservation expiry by 4 hours (exte
 
 ## ADR-027: Refund self-approval exception for the owner
 Accepted. The approver must differ from the requester, except an OWNER (single-owner shop) may approve their own request; this is flagged `self_approved` and audited as `REFUND_SELF_APPROVED`. Only the owner holds both order-management and refund-approval authority, so in practice other roles cannot reach self-approval.
+
+---
+
+## ADR-028: Weighted-average costing; cost frozen at verified sale
+Accepted. Each product keeps a weighted-average cost per base unit, updated atomically in one SQL statement on every costed receipt. The cost of a sale is frozen when payment is verified (not at order creation, since unpaid orders may never sell) and posted to the ledger in the same transaction. Unknown cost is recorded as un-costed and surfaced in reports instead of being estimated. FIFO/batch costing was rejected for now (needs batch and expiry tracking; revisit with FSSAI expiry work).
+
+## ADR-029: Reconciliation is an immutable manual comparison
+Accepted. A reconciliation records ledger balance vs counted/statement balance with an explanation; it never edits history. Any adjustment is a separate over/short journal chosen explicitly by the user. Statement import and line matching are deferred.

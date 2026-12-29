@@ -101,3 +101,20 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Refund: request/approve/pay by different authorities | `RefundService` | `refundNeedsRequestApprovalAndPayoutByDifferentAuthorities` |
 | Expenses recorded and corrected with audit | `ExpenseService` | `expensesPostToTheLedger...` |
 | Purchases, COGS, reconciliation, daily profit reports | - | **Not implemented** |
+
+---
+
+## Phase 4b additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Purchases update stock and cost | `PurchaseService`, `InventoryRepository.receiveCosted` | `purchaseIncreasesStockPostsToLedgerAndAveragesCost`, `concurrentReceiptsAverageCorrectly` |
+| Spending money needs more than stock rights | `SUPPLIER_MANAGE` + `INVENTORY_ADJUST`; void needs `EXPENSE_CORRECT` + MFA | `onlyAuthorisedRolesCanRecordAndVoidPurchases` |
+| COGS frozen at sale | `CogsService`, `order_item_costs` | `verifiedSaleFreezesCostOfGoodsSold...` |
+| Never guess unknown cost | un-costed flag + report warning | `standardCostIsUsedWhenThereIsNoPurchase...` |
+| COGS reversed on refund | `RefundService` | `refundOfACancelledPaidOrderReversesTheCostOfSale` |
+| Write-offs at cost | `InventoryService.adjust` | `writeOffsOfCostedStockHitTheLedger...` |
+| Profit and stock-value reports | `ProfitReportController` | `profitReportIsConsistent...`, `inventoryValuationListsCostedStock...` |
+| Cash/bank reconciliation | `ReconciliationService` | `reconciliationMatchesVariesAndOptionallyAdjusts`, `shortageIsBookedAsAnExpense...` |
+| Immutable purchase/cost/reconciliation records | append-only grants + triggers | `databaseRefusesTamperingWithPurchasesCostsAndReconciliations` |
+| Bank statement import / line matching, supplier credit, GST input credit | - | **Not implemented** |

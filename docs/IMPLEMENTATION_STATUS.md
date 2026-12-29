@@ -154,3 +154,28 @@ MANAGER changes prices, stock and orders, so `V007` sets `roles.mfa_required = t
 - **Late payment on an already cancelled/expired order**: verification is refused; staff reject the claim and refund manually - no automated workflow.
 - Reports are one ledger endpoint (no daily sales/profit report, no CSV export, no GST return summary). Delivery-fee GST treatment is unconfirmed (accountant).
 - Opening balances/owner capital journals are not provided.
+
+---
+
+## Phase 4b - Purchases, COGS, reconciliation, profit reports (2026-12-29)
+
+**Completes the Phase 4 roadmap scope. 170/170 tests green (`./mvnw clean verify`: 38 unit/arch + 132 IT).** This supersedes the "NOT done" list in the Phase 4 section above for purchases, COGS, reconciliation and the profit report.
+
+### Delivered
+- **V012:** `purchases`/`purchase_items`/`purchase_voids` (append-only), `inventory.avg_cost` (weighted average per base unit), `order_item_costs` (frozen cost of each sale), `reconciliations`, ledger account 6100 (over/short).
+- **Purchases** (`/api/v1/admin/purchases`): supplier purchase (cash/bank) or opening stock (credits owner equity); increases stock, re-averages cost atomically, posts Dr Inventory / Cr Cash|Bank|Equity. Duplicate supplier invoice refused. Void (finance/owner + MFA) reverses stock, average cost and ledger, but only while the units are unsold and unreserved.
+- **COGS:** at payment verification (same transaction) the cost of each line is frozen (weighted average, else the product's standard cost) and posted Dr COGS / Cr Inventory. Items with no known cost are recorded un-costed and counted in the profit report - never guessed. A paid refund reverses the cost of sale.
+- **Write-offs:** spoilage / downward adjustments of costed stock post Dr Stock spoilage / Cr Inventory.
+- **Reports:** `reports/profit?from&to` (revenue, COGS, gross profit and margin, write-offs, expenses, over/short, net profit, un-costed item count with a warning) and `reports/inventory-valuation` (physical value at cost vs ledger inventory balance, with the variance). `FINANCE_VIEW` only.
+- **Reconciliation** (`/api/v1/admin/reconciliations`): cash or bank, as-of date, counted/statement balance vs ledger balance. Immutable; a difference needs a written explanation and can optionally post an over/short adjustment (shortage = expense). `RECONCILIATION_MANAGE` + MFA.
+
+### Tests added (+16): `PurchasingIT`
+Weighted-average arithmetic (30/kg then 40/kg -> 35/kg), opening stock to equity, invalid/duplicate purchases change nothing, role split (inventory staff can adjust stock but not spend money), void restores stock/cost/ledger, void of sold stock refused and fully rolled back, 10 concurrent receipts average exactly, COGS frozen against later price changes, standard-cost fallback, un-costed sale flagged without an invented journal, refund reverses COGS, write-offs, profit report moves by exactly the sale, valuation variance shown, reconciliation matched/variance/adjusted in both directions, database refuses tampering.
+
+### Still NOT done / limitations
+- **Bank statement import and automatic matching**: reconciliation is a manual balance comparison, not line-by-line matching.
+- **Inventory ledger drift:** stock added through plain stock adjustments (OPENING/RECEIPT/ADJUSTMENT_UP/RETURN) is not posted to the ledger (no cost is known). It shows up as the *variance* in the valuation report; use purchases/opening-stock purchases to put stock on the books.
+- **Cancelled-then-rejected refunds:** if a refund of a cancelled paid order is rejected, the goods are back in stock but the cost of sale stays booked until corrected by stock adjustment/reconciliation.
+- **Supplier credit / accounts payable**, supplier payments, purchase returns, landed costs and batch/expiry-wise costing are not built. Purchases are paid at the time of entry (cash or bank).
+- GST input credit on purchases is not tracked (accountant decision pending). No CSV/PDF export. No GST returns data.
+- Weighted-average void recomputation assumes no re-costing in between (valid because sales do not change the average).

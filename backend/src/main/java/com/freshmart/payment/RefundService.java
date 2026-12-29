@@ -86,6 +86,8 @@ public class RefundService {
         jdbc.sql("UPDATE refunds SET status='PAID', paid_by=:u, paid_at=:at, payout_reference=:ref WHERE id=:id AND store_id=:s AND status='APPROVED'")
                 .param("u", p.userId()).param("at", Timestamp.from(clock.instant())).param("ref", ref).param("id", refundId).param("s", p.storeId()).update();
         ledger.reverse("payment", r.paymentId(), "RECEIPT", "refund", refundId, "REFUND", "Refund of order " + r.orderId(), p.userId());
+        if (ledger.exists("order", r.orderId(), "COGS"))                // goods came back to stock when the order was cancelled: undo the cost of sale
+            ledger.reverse("order", r.orderId(), "COGS", "refund", refundId, "COGS_REVERSAL", "Cost of sale reversed on refund", p.userId());
         audit.record(p.userId(), p.email(), "REFUND_PAID", "refund", refundId.toString(), Map.of("amount", r.amount(), "payoutReference", ref));
     }
 

@@ -79,4 +79,19 @@ public class LedgerService {
         BigDecimal c = rows.stream().map(AccountTotal::credit).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Report(rows, d, c, d.compareTo(c) == 0);
     }
+
+    @Transactional(readOnly = true)
+    public boolean exists(String refType, UUID refId, String kind) {
+        return jdbc.sql("SELECT count(*) FROM ledger_journals WHERE store_id=:s AND ref_type=:rt AND ref_id=:ri AND kind=:k")
+                .param("s", StoreContext.require()).param("rt", refType).param("ri", refId).param("k", kind).query(Long.class).single() > 0;
+    }
+
+    /** Debit minus credit of one account for journals posted before {@code toExclusive} (null = now). */
+    @Transactional(readOnly = true)
+    public BigDecimal balance(String account, Instant toExclusive) {
+        return jdbc.sql("""
+                SELECT coalesce(sum(l.debit - l.credit), 0) FROM ledger_lines l JOIN ledger_journals j ON j.id = l.journal_id AND j.store_id = l.store_id
+                WHERE l.store_id=:s AND l.account_code=:a AND (CAST(:t AS timestamptz) IS NULL OR j.posted_at < :t)""")
+                .param("s", StoreContext.require()).param("a", account).param("t", toExclusive == null ? null : Timestamp.from(toExclusive)).query(BigDecimal.class).single();
+    }
 }
