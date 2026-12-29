@@ -209,3 +209,29 @@ Handshake; unsigned/bad/foreign-body signatures rejected with nothing stored; en
 - **Single-shop routing:** the webhook always maps to the default store. Multi-shop needs a verified phone-number-id -> store table.
 - **Message retention/erasure policy** for chat history not yet implemented (DPDP; Phase 9). Chat text is encrypted but kept indefinitely.
 - Marketing opt-in capture is not built (Phase 7); the bot only ever withdraws consent.
+
+---
+
+## Phase 6 - Search and advisory-AI boundary (2026-12-29)
+
+**224/224 tests green (`./mvnw clean verify`: 52 unit/arch + 172 IT).** No external AI service, API key or paid service is used or connected.
+
+### Delivered
+- **V014:** `product_search_docs` (pgvector `vector(256)`, HNSW cosine index, FORCE RLS, derived/rebuildable) and `search_misses`.
+- **Hybrid search:** trigram/exact match over product names, translations and aliases + vector similarity, fused with Reciprocal Rank Fusion. Results are EXACT or LIKELY; weak matches are not offered. Only active products. It only ranks; it never touches price, stock or payment (ArchUnit-enforced).
+- **Index kept in step** with the catalogue inside the same transaction (create/update/translation/alias changes publish `ProductChanged`; `POST /api/v1/admin/search/reindex` rebuilds all).
+- **Local embedder** (`hash-ngram-256-v1`): free, offline, deterministic character-n-gram hashing. Finds typos, spelling variants and partial words in any script. Swappable behind the `Embedder` port.
+- **Chat integration:** when the exact search finds nothing, fuzzy matches are *offered* ("Did you mean...?", numbered). Nothing is ever added to the cart without the customer choosing, and prices always come from the server.
+- **Search misses:** unmatched customer queries are counted (no customer id; phone-like/e-mail-like text never stored) and listed for staff (`/admin/search/misses`) so they can add aliases.
+- **Advisory AI boundary** (`ai` package): `Advisor` port with a default that is OFF and sends nothing. A suggestion can only be an intent from a fixed list plus a short plain-text search phrase; there is no field for price/stock/payment. `AdvisorGuard` re-validates everything the model returns (rejects URLs, markup, instructions, odd characters), swallows model errors, and `Redactor` strips phone/long numbers, e-mails, links and pincodes before text could leave. The advisor is only consulted after exact and fuzzy search both fail. Its suggested phrase goes back through server search and customer confirmation.
+
+### Tests added (+26)
+Embedder (4), guard/redactor/type-shape (6), `SearchIT` (10), `AdvisorIT` (4, with a hostile model double), 4 architecture rules (ai isolation, search isolation, ...).
+
+### NOT done / limitations
+- **The embedder is not semantic.** It will not know that "thakkali" means tomato or that "toor dal" relates to "pigeon pea". That knowledge comes from staff-added aliases (the misses list exists for this). A multilingual neural embedding model (local ONNX or an API) is a possible later upgrade and needs your approval, and if external, a DPDP review.
+- **No real LLM is connected.** `NoAdvisor` is the only implementation. Wiring a real model needs an API key (outside git), your explicit approval of cost and of sending redacted customer text to a third party, and a prompt-injection test pass against that model. Tests use a double.
+- **No transliteration engine** (Tanglish/Hinglish to native script) and no voice/image input.
+- Lexical ranking scans all active products per query (fine for thousands; an indexed trigram strategy is needed for tens of thousands).
+- Staff-facing search preview and misses have no UI until Phase 8.
+- AI evaluation harness / accuracy metrics are not built (nothing to evaluate without a model).

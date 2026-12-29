@@ -33,8 +33,10 @@ public class CatalogueService {
     private final AuditService audit;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
-    public CatalogueService(CatalogueRepository repo, AuditService audit, ObjectMapper mapper, Clock clock) {
+    public CatalogueService(CatalogueRepository repo, AuditService audit, ObjectMapper mapper, Clock clock, org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.repo = repo; this.audit = audit; this.mapper = mapper; this.clock = clock;
     }
 
@@ -84,6 +86,7 @@ public class CatalogueService {
         repo.insertPriceHistory(p.storeId(), id, "SELLING", null, sell, "INITIAL", p.userId(), now);
         if (cst != null) repo.insertPriceHistory(p.storeId(), id, "COST", null, cst, "INITIAL", p.userId(), now);
         audit.record(p.userId(), p.email(), "PRODUCT_CREATED", "product", id.toString(), Map.of("sku", sku, "unitType", type.name(), "price", sell));
+        events.publishEvent(new ProductChanged(p.storeId(), id));
         return id;
     }
 
@@ -114,6 +117,7 @@ public class CatalogueService {
         d.put("active", active); d.put("taxClass", tax.cls);
         if (old.active() != active) d.put("activeChanged", true);
         audit.record(p.userId(), p.email(), "PRODUCT_UPDATED", "product", id.toString(), d);
+        events.publishEvent(new ProductChanged(p.storeId(), id));
         return view(p, repo.product(p.storeId(), id).orElseThrow(), true);
     }
 
@@ -167,6 +171,7 @@ public class CatalogueService {
         repo.product(p.storeId(), id).orElseThrow(() -> ApiException.notFound("Product"));
         repo.upsertTranslation(p.storeId(), id, lang, name.trim(), description, reviewedByHuman, p.userId(), clock.instant());
         audit.record(p.userId(), p.email(), "PRODUCT_TRANSLATION_SET", "product", id.toString(), Map.of("lang", lang, "reviewed", reviewedByHuman));
+        events.publishEvent(new ProductChanged(p.storeId(), id));
     }
 
     @Transactional
@@ -179,6 +184,7 @@ public class CatalogueService {
             repo.insertAlias(p.storeId(), id, aid, alias.trim(), norm, lang, p.userId());
         } catch (DuplicateKeyException e) { throw ApiException.conflict("ALIAS_EXISTS", "Alias already exists for this product"); }
         audit.record(p.userId(), p.email(), "PRODUCT_ALIAS_ADDED", "product", id.toString(), Map.of("alias", norm));
+        events.publishEvent(new ProductChanged(p.storeId(), id));
         return aid;
     }
 
@@ -186,6 +192,7 @@ public class CatalogueService {
     public void removeAlias(AdminPrincipal p, UUID id, UUID aliasId) {
         if (repo.deleteAlias(p.storeId(), id, aliasId) == 0) throw ApiException.notFound("Alias");
         audit.record(p.userId(), p.email(), "PRODUCT_ALIAS_REMOVED", "product", id.toString(), Map.of("aliasId", aliasId.toString()));
+        events.publishEvent(new ProductChanged(p.storeId(), id));
     }
 
     // ------------------------------------------------------------ cross-module lookup (inventory, later cart/order)
@@ -209,6 +216,23 @@ public class CatalogueService {
         }
         return out;
     }
+
+    /** Shop-facing details for specific products, in the given order; inactive or unknown ids are dropped. */
+    @Transactional(readOnly = true)
+    public List<ShopProduct> shopProducts(UUID storeId, List<UUID> ids, String lang) {
+        List<ShopProduct> out = new ArrayList<>();
+        for (UUID id : ids) {
+            repo.product(storeId, id).filter(ProductRow::active).ifPresent(r -> {
+                String name = repo.translations(storeId, r.id()).stream().filter(t -> t.lang().equals(lang)).map(TranslationRow::name).findFirst().orElse(r.name());
+                out.add(new ShopProduct(r.id(), name, UnitType.valueOf(r.unitType()), r.sellingPrice(), r.priceUnitQty()));
+            });
+        }
+        return out;
+    }
+
+    /** All product ids of a store (search re-indexing). */
+    @Transactional(readOnly = true)
+    public List<UUID> allProductIds(UUID storeId) { return repo.products(storeId, null, null, null, 100000, 0).stream().map(ProductRow::id).toList(); }
 
     /** Server-side price/tax source of truth for pricing and checkout snapshots. */
     @Transactional(readOnly = true)

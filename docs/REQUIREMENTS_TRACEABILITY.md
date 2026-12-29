@@ -137,3 +137,19 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Consent withdrawal | STOP | `stopWithdrawsMarketingConsentAndIsAudited` |
 | Native-language messages (5 languages) | **mechanism only; English text only** | `languageSwitchWorksAndFallsBack...` |
 | Templates, buttons, media, AI understanding | - | **Not implemented** |
+
+---
+
+## Phase 6 additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| pgvector hybrid search | `SearchService` text + vector + RRF | `newProductsAreIndexedAutomatically...`, `aliasesAndTranslationsAreSearchable...` |
+| Index consistency | BEFORE_COMMIT listener, reindex endpoint | `renamingAProductUpdatesTheIndex`, `reindexRebuildsEverything...` |
+| Inactive products hidden | active filter in both legs | `inactiveProductsNeverAppear` |
+| AI advisory only | `Suggestion` has no money/stock fields; guard; ArchUnit isolation | `AdvisorGuardTest`, `AdvisorIT`, `ai_module_is_isolated_from_business_modules` |
+| AI cannot set price/stock/payment | server pricing; suggestions re-searched and confirmed | `theAdvisorCanPointTheSearchAtARealProduct...`, `aHostileOrBrokenAdvisorAchievesNothing` |
+| Data minimisation to AI | `Redactor` | `personalDataIsRemovedBeforeTheAdvisorSeesIt` |
+| Fuzzy never auto-adds | confirm step | `aMisspeltItemInChatGetsSuggestions...` |
+| Vernacular coverage | aliases + miss list | `missesAreCountedWithoutPersonalData...` (semantic model **not** built) |
+| LLM integration, accuracy evaluation | - | **Not implemented** |

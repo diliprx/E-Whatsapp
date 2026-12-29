@@ -86,4 +86,15 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule orders_never_depend_on_whatsapp =
             noClasses().that().resideInAPackage("..orders..").should().dependOnClassesThat().resideInAPackage("..whatsapp..");
+
+    /** An advisory model must be unable to reach business logic: the ai module depends on nothing of the shop. */
+    @ArchTest
+    static final ArchRule ai_module_is_isolated_from_business_modules =
+            noClasses().that().resideInAPackage("..ai..").should().dependOnClassesThat().resideInAnyPackage(
+                    "..orders..", "..payment..", "..inventory..", "..finance..", "..expense..", "..purchasing..", "..customer..", "..catalogue..", "..identity..", "..search..", "..whatsapp..");
+
+    /** Search only ranks; it must not reach money or stock. */
+    @ArchTest
+    static final ArchRule search_never_touches_money_or_stock =
+            noClasses().that().resideInAPackage("..search..").should().dependOnClassesThat().resideInAnyPackage("..orders..", "..payment..", "..inventory..", "..finance..", "..expense..", "..purchasing..");
 }

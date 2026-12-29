@@ -1,6 +1,9 @@
 package com.freshmart.whatsapp;
 
+import com.freshmart.ai.AdvisorGuard;
+import com.freshmart.ai.Suggestion;
 import com.freshmart.catalogue.CatalogueService;
+import com.freshmart.search.SearchService;
 import com.freshmart.catalogue.Unit;
 import com.freshmart.catalogue.UnitType;
 import com.freshmart.common.ApiException;
@@ -44,9 +47,12 @@ public class ConversationEngine {
     private final CustomerService customers;
     private final DeliveryZoneService zones;
     private final WhatsAppProperties props;
+    private final SearchService fuzzy;
+    private final AdvisorGuard advisor;
 
     public ConversationEngine(Msg msg, CatalogueService catalogue, CartService carts, OrderService orders, PaymentService payments, CustomerService customers,
-                              DeliveryZoneService zones, WhatsAppProperties props) {
+                              DeliveryZoneService zones, WhatsAppProperties props, SearchService fuzzy, AdvisorGuard advisor) {
+        this.fuzzy = fuzzy; this.advisor = advisor;
         this.msg = msg; this.catalogue = catalogue; this.carts = carts; this.orders = orders; this.payments = payments; this.customers = customers; this.zones = zones; this.props = props;
     }
 
@@ -110,6 +116,10 @@ public class ConversationEngine {
         }
         var found = catalogue.shopSearch(StoreContext.require(), q, x.lang, 5);
         if (found.isEmpty()) {
+            var maybe = suggest(x, cust, q, t);
+            if (maybe == null) return;                                           // the advisor routed it to a safe built-in action
+            if (!maybe.isEmpty()) { x.unknown = 0; offer(x, maybe, qty, unit, "did_you_mean", q); return; }       // fuzzy matches are only ever OFFERED, never added
+            fuzzy.recordMiss(StoreContext.require(), q);
             x.out.add(msg.get(x.lang, "no_match", "q", clip200(q)));
             x.unknown++;
             checkUnknown(x);
@@ -117,6 +127,27 @@ public class ConversationEngine {
         }
         x.unknown = 0;
         if (found.size() == 1) { pick(x, cust, found.get(0), qty, unit); return; }
+        offer(x, found, qty, unit, "choose_product", q);
+    }
+
+    /** @return fuzzy matches (possibly empty), or null if the advisor chose a built-in action that already produced the reply. */
+    private List<CatalogueService.ShopProduct> suggest(Ctx x, UUID cust, String q, String fullText) {
+        UUID store = StoreContext.require();
+        var hits = fuzzy.search(store, q, 5);
+        if (hits.isEmpty() && advisor.enabled()) {
+            var s = advisor.advise(fullText, x.lang);
+            if (s.isPresent()) switch (s.get().intent()) {
+                case SEARCH_PRODUCT -> hits = fuzzy.search(store, s.get().productQuery(), 5);
+                case GREETING -> { x.out.add(msg.get(x.lang, "greeting")); return null; }
+                case ORDER_STATUS -> { status(x, cust); return null; }
+                case TALK_TO_PERSON -> { handover(x, "handover_ack"); return null; }
+                default -> { }
+            }
+        }
+        return catalogue.shopProducts(store, hits.stream().map(SearchService.Hit::productId).toList(), x.lang);
+    }
+
+    private void offer(Ctx x, List<CatalogueService.ShopProduct> found, BigDecimal qty, Unit unit, String headerKey, String q) {
         List<Map<String, Object>> cands = new ArrayList<>();
         StringBuilder list = new StringBuilder();
         int n = 1;
@@ -128,7 +159,7 @@ public class ConversationEngine {
         x.data.put("cands", cands);
         if (qty != null) { x.data.put("qty", qty.toPlainString()); if (unit != null) x.data.put("unit", unit.code()); }
         x.state = "CHOOSING_PRODUCT";
-        x.out.add(msg.get(x.lang, "choose_product", "list", list.toString().trim()));
+        x.out.add(msg.get(x.lang, headerKey, "list", list.toString().trim(), "q", clip200(q)));
     }
 
     @SuppressWarnings("unchecked")

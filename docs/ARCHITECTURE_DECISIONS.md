@@ -71,3 +71,11 @@ Accepted. `OrderStatusChanged` is published inside the order transaction and con
 
 ## ADR-033: The chat module's own persistence is a service, not a repository
 Accepted. `ConversationService` owns only the `whatsapp_*` tables. The rule "channel/AI code never uses repositories" is about domain data: the engine reaches customers, carts, orders and payments only through their services.
+
+---
+
+## ADR-034: Local n-gram embedder first; semantics via staff aliases
+Accepted. A free, offline, deterministic hashing embedder gives typo/variant tolerance in every script with no third-party data flow or cost. True cross-language semantics are handled by curated aliases and a misses queue. A neural embedder can replace it behind `Embedder` after a measured need and approval.
+
+## ADR-035: Advisory AI is structurally unable to act
+Accepted. The advisor's output type is an intent enum plus a sanitised search phrase. The `ai` package depends on nothing of the shop (ArchUnit), input is redacted, output re-validated, failures ignored, and the suggestion is re-run through server search with customer confirmation. Default is no advisor.
