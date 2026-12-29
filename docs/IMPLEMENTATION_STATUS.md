@@ -369,3 +369,14 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 - **Customers:** loyalty balance, history and signed adjustment with written reason.
 - **Not done:** coupon edit (stop and create a new one instead), partial refunds, delivery proof (photo/OTP), route planning, marketing sends (audience count only), customer order history screen, any browser walkthrough against a running stack.
 
+---
+
+## Phase 9a - Customer data export, erasure and chat retention (2026-12-29)
+**Status: built and tested. 277 backend tests (71 unit + 206 integration) and 64 dashboard tests green.** Migration V017. NOT a legal sign-off: the retention periods below are defaults chosen by engineering, not legal advice.
+
+- **Export** (`GET /api/v1/admin/customers/{id}/export`, `CUSTOMER_DATA_EXPORT` + fresh authenticator code): the person's phone, name, language, consent, addresses and map pins, order list and chat text. The export is itself audited (counts only, never the data).
+- **Erasure** (`POST .../erase`, `CUSTOMER_ERASE` = owner only + fresh code + typed `ERASE` + reason): phone, name, addresses, map pins, delivery addresses on orders and all chat text are replaced by the marker `ERASED`; the phone lookup hash is replaced by a random value so the same number later becomes a brand-new customer; consent off; account blocked. Refused (409) while the customer has an order in progress or an unfinished refund. Orders, payments and ledger entries remain (accounts must be kept) with the personal fields blanked. The audit entry holds counts and the reason, never the data. One database trigger exception allows an order's address to change only to `ERASED`.
+- **Retention:** a daily job replaces chat text older than `RETENTION_MESSAGE_DAYS` (default 365, minimum 30) with the marker. Messages waiting to be sent are never touched.
+- **Dashboard:** Customers page, "Privacy..." (download / erase with typed confirmation).
+- **Not done / honest limits:** (1) Which records the law requires you to keep, and for how long (GST/accounts retention, consumer-protection records), is undecided: confirm with your accountant/lawyer before relying on erasure. (2) Customer name/phone may still exist in staff-made backups and in WhatsApp/Meta's own systems, which we cannot erase. (3) No self-service request channel for customers; a request arrives by chat/phone and staff run it. (4) Delivery pincode (6 digits, a coarse area) and order totals are kept. (5) No automatic erasure of inactive customers; no retention for orders, payments or audit logs (kept). (6) `sms_otps` (unmerged SMS branch) will need its own retention rule. (7) Migration number V017 is now taken here; the unmerged SMS branch must renumber its migration before merging.
+

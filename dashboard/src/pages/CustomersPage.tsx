@@ -14,8 +14,9 @@ const SIZE = 25
 export function CustomersPage() {
   const me = useMe()
   const [loyal, setLoyal] = useState<CustomerRow | null>(null)
+  const [privacy, setPrivacy] = useState<CustomerRow | null>(null)
   const [phone, setPhone] = useState(''); const [applied, setApplied] = useState(''); const [page, setPage] = useState(0)
-  const { data, error } = useLoad((signal) => api<CustomerRow[]>('/api/v1/admin/customers' + qs({ phone: applied || undefined, page, size: SIZE }), { signal }), [applied, page])
+  const { data, error, reload } = useLoad((signal) => api<CustomerRow[]>('/api/v1/admin/customers' + qs({ phone: applied || undefined, page, size: SIZE }), { signal }), [applied, page])
   function search(e: FormEvent) { e.preventDefault(); setPage(0); setApplied(phone.trim()) }
   return (
     <div className="space-y-4">
@@ -33,7 +34,7 @@ export function CustomersPage() {
             {(data ?? []).map((c) => (
               <tr key={c.id} className="border-t border-slate-100">
                 <td className="py-2 font-mono">{c.maskedPhone}</td><td>{c.language.toUpperCase()}</td>
-                <td>{c.marketingConsent ? <Badge color="green">Agreed</Badge> : <Badge>No consent</Badge>}</td><td>{label(c.status)}</td><td className="text-right">{can(me, 'COUPON_MANAGE') && <Button variant="ghost" onClick={() => setLoyal(c)}>Points</Button>}</td>
+                <td>{c.marketingConsent ? <Badge color="green">Agreed</Badge> : <Badge>No consent</Badge>}</td><td>{label(c.status)}</td><td className="text-right">{can(me, 'COUPON_MANAGE') && c.maskedPhone !== '(erased)' && <Button variant="ghost" onClick={() => setLoyal(c)}>Points</Button>}{can(me, 'CUSTOMER_DATA_EXPORT') && c.maskedPhone !== '(erased)' && <Button variant="ghost" onClick={() => setPrivacy(c)}>Privacy...</Button>}</td>
               </tr>
             ))}
             {data?.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-slate-500">No customers found.</td></tr>}
@@ -41,6 +42,7 @@ export function CustomersPage() {
         </table>
         <Pager page={page} onPage={setPage} hasMore={(data?.length ?? 0) === SIZE} />
       </Card>
+      {privacy && <PrivacyDialog c={privacy} canErase={can(me, 'CUSTOMER_ERASE')} onClose={() => setPrivacy(null)} onDone={() => { setPrivacy(null); void reload(true) }} />}
       {loyal && <LoyaltyDialog c={loyal} onClose={() => setLoyal(null)} />}
     </div>
   )
@@ -70,6 +72,41 @@ function LoyaltyDialog({ c, onClose }: { c: CustomerRow; onClose: () => void }) 
         <ErrorNote error={err} />
         <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Close</Button><Button type="submit" disabled={busy || n === null || reason.trim().length < 5}>Adjust points</Button></div>
       </form>
+    </Modal>
+  )
+}
+
+function PrivacyDialog({ c, canErase, onClose, onDone }: { c: CustomerRow; canErase: boolean; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState(''); const [confirm, setConfirm] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null); const [note, setNote] = useState('')
+  async function download() {
+    setBusy(true); setError(null); setNote('')
+    try {
+      const data = await api<unknown>(`/api/v1/admin/customers/${c.id}/export`, { sensitive: true })
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+      const a = document.createElement('a'); a.href = url; a.download = `customer-data-${c.id}.json`; a.click(); URL.revokeObjectURL(url)
+      setNote('Downloaded. This file holds personal data: send it only to the customer who asked, then delete your copy.')
+    } catch (e) { setError(e) } finally { setBusy(false) }
+  }
+  async function erase(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError(null)
+    try { await api(`/api/v1/admin/customers/${c.id}/erase`, { method: 'POST', sensitive: true, body: { reason: reason.trim(), confirm } }); onDone() } catch (err) { setError(err); setBusy(false) }
+  }
+  return (
+    <Modal title={`Privacy: ${c.maskedPhone}`} onClose={onClose}>
+      <div className="space-y-4">
+        <div><p className="text-sm text-slate-600">A copy of everything we hold about this customer (phone, name, addresses, orders, chat).</p><Button className="mt-2" disabled={busy} onClick={() => void download()}>Download their data</Button></div>
+        {canErase && (
+          <form onSubmit={erase} className="space-y-2 border-t border-slate-200 pt-3">
+            <p className="text-sm text-slate-600">Erasing removes the phone number, name, addresses and chat text for good. Orders and payments stay for the shop's accounts, without the customer's details. It cannot be undone and is refused while they have an order in progress.</p>
+            <Field label="Why (kept in the audit log)"><input className={inputCls} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+            <Field label="Type ERASE to confirm"><input className={inputCls} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" /></Field>
+            <Button type="submit" variant="danger" disabled={busy || confirm !== 'ERASE' || reason.trim().length < 3}>Erase this customer</Button>
+          </form>
+        )}
+        {note && <p role="status" className="text-sm text-emerald-800">{note}</p>}
+        <ErrorNote error={error} />
+        <div className="flex justify-end"><Button variant="ghost" onClick={onClose}>Close</Button></div>
+      </div>
     </Modal>
   )
 }

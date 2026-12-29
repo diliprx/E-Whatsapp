@@ -104,3 +104,8 @@ Accepted. Buttons and list rows carry only an id (`p:<product>`, `q:<product>:<i
 ## ADR-041: Delivery distance is measured by the server from a pin; the fee is recomputed at checkout
 Accepted. The chat only stores the customer's coordinates. `DeliveryPolicy` (free km, per started km, radius, all configuration) turns them into a fee, and `OrderService.checkout` recomputes it from the stored pin so that an earlier quote can never be replayed at a different price. Straight-line distance is used (no external routing service, no extra data sharing); the shop accepts the small under-charge on winding routes for the trial.
 
+---
+
+## ADR-043: Erase the person, keep the books
+Erasure replaces personal fields with a fixed marker instead of deleting rows, because orders, payments and ledger entries are append-only accounting records and must stay consistent (foreign keys, totals, GST). One narrowly-scoped trigger exception lets an order's address change to the marker and nothing else. The phone lookup hash is replaced with a random value so the erased person cannot be re-identified from the database and a returning number is a new customer. It is owner-only, needs a fresh authenticator code and a typed confirmation because it cannot be undone. What must legally be retained is not decided here.
+

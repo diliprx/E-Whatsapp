@@ -135,6 +135,7 @@ public class CustomerService {
         var spec = jdbc.sql(sql).param("s", store).param("l", sz).param("o", Math.max(0, page) * sz);
         if (exactPhone != null) spec = spec.param("h", phoneHash(normalizePhone(exactPhone)));
         return spec.query((rs, i) -> {
+            if (FieldCipher.isErased(rs.getString(2))) return new CustomerView((UUID) rs.getObject(1), "(erased)", rs.getString(3), false, rs.getString(5));
             String phone = cipher.decrypt(rs.getString(2), "customer.phone:" + rs.getObject(1));
             return new CustomerView((UUID) rs.getObject(1), "XXXXXX" + phone.substring(6), rs.getString(3), rs.getBoolean(4), rs.getString(5));
         }).list();
@@ -150,7 +151,7 @@ public class CustomerService {
     public String phone(UUID customerId) {
         UUID store = StoreContext.require();
         return jdbc.sql("SELECT phone_enc FROM customers WHERE store_id=:s AND id=:id").param("s", store).param("id", customerId).query(String.class).optional()
-                .map(e -> cipher.decrypt(e, "customer.phone:" + customerId)).orElseThrow(() -> ApiException.notFound("Customer"));
+                .filter(e -> !FieldCipher.isErased(e)).map(e -> cipher.decrypt(e, "customer.phone:" + customerId)).orElseThrow(() -> ApiException.notFound("Customer"));
     }
 
     @Transactional(readOnly = true)

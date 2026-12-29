@@ -164,7 +164,7 @@ public class ConversationService {
     public List<MessageView> messages(UUID convId, int limit) {
         var rows = jdbc.sql("SELECT id, direction, msg_type, body_enc, status, sent_by, created_at FROM whatsapp_messages WHERE store_id=:s AND conversation_id=:c ORDER BY seq DESC LIMIT :l")
                 .param("s", StoreContext.require()).param("c", convId).param("l", Math.max(1, Math.min(limit, 200)))
-                .query((rs, i) -> new MessageView((UUID) rs.getObject(1), rs.getString(2), rs.getString(3), rs.getString(4) == null ? null : Interactive.bodyOf(cipher.decrypt(rs.getString(4), aad((UUID) rs.getObject(1)))),
+                .query((rs, i) -> new MessageView((UUID) rs.getObject(1), rs.getString(2), rs.getString(3), rs.getString(4) == null ? null : FieldCipher.isErased(rs.getString(4)) ? "(removed)" : Interactive.bodyOf(cipher.decrypt(rs.getString(4), aad((UUID) rs.getObject(1)))),
                         rs.getString(5), (UUID) rs.getObject(6), rs.getTimestamp(7).toInstant())).list();
         List<MessageView> out = new ArrayList<>(rows);
         Collections.reverse(out);

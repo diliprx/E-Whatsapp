@@ -28,7 +28,7 @@ class MigrationIT extends IntegrationTest {
 
     @Test void allMigrationsAppliedAndChecksumsValid() {
         flyway.validate();
-        assertThat(flyway.info().applied()).hasSize(16);
+        assertThat(flyway.info().applied()).hasSize(17);
         assertThat(flyway.info().pending()).isEmpty();
     }
 

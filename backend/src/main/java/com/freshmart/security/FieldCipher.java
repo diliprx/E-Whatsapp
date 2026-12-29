@@ -19,6 +19,10 @@ import java.util.Base64;
 @Component
 public class FieldCipher {
     private static final String PREFIX = "v1:";
+    /** Stored in place of a ciphertext once the person asked for erasure. Not decryptable on purpose. */
+    public static final String ERASED = "ERASED";
+
+    public static boolean isErased(String stored) { return ERASED.equals(stored); }
     private static final int NONCE_LEN = 12;
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();

@@ -106,6 +106,10 @@ app:
     per-km: ${DELIVERY_PER_KM:10}              # rupees for each started km beyond the free distance
     max-km: ${DELIVERY_MAX_KM:10}              # no delivery beyond this distance
     min-order: ${DELIVERY_MIN_ORDER:0}
+  retention:
+    enabled: true
+    message-days: ${RETENTION_MESSAGE_DAYS:365}   # chat text older than this is replaced by a marker (min 30)
+    interval-ms: 3600000
   whatsapp:                                    # all values come from the environment; empty = integration disabled (nothing is sent, webhooks are refused)
     verify-token: ${WHATSAPP_VERIFY_TOKEN:}
     app-secret: ${WHATSAPP_APP_SECRET:}

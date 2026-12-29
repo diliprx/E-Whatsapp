@@ -191,3 +191,12 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Customer location is private | encrypted pin and address; distance frozen on order; V016 | `deliveryWithinThreeKm...` (ciphertext checks) |
 | WhatsApp message limits respected | `Interactive` clipping and caps | `InteractiveTest` (4) |
 
+## Phase 9a additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| DPDP: access to one's data | `PrivacyService.export`, owner + fresh code, audited | `PrivacyIT.exportGivesTheOwnerEverythingWeHoldAndIsAudited` |
+| DPDP: erasure | `PrivacyService.erase`, V017 order-address exception | `PrivacyIT.erasureIsRefusedWhileAnOrderIsInProgressThenWipesThePerson`, `theSameNumberAfterErasureIsABrandNewCustomer` |
+| Erasure is controlled and irreversible | owner only, fresh code, typed confirmation, reason | `onlyTheOwnerMayExportOrEraseAndItNeedsAFreshCode`, `erasureNeedsTheTypedConfirmationAndAReason` |
+| Retention limit for chat | `RetentionJob` (default 365 days) | `PrivacyIT.retentionRemovesOnlyOldChatText` |
+

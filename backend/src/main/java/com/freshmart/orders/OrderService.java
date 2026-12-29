@@ -322,7 +322,7 @@ public class OrderService {
                 FROM orders WHERE id=:id AND store_id=:s""").param("id", id).param("s", store)
                 .query((rs, i) -> new OrderView((UUID) rs.getObject(1), rs.getString(2), (UUID) rs.getObject(3), OrderStatus.valueOf(rs.getString(4)), rs.getString(5),
                         rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getTimestamp(10).toInstant(), (UUID) rs.getObject(11),
-                        rs.getBoolean(12), withAddress && rs.getString(13) != null ? cipher.decrypt(rs.getString(13), "order.address:" + id) : null, items, rs.getBigDecimal(14)))
+                        rs.getBoolean(12), withAddress && rs.getString(13) != null ? (com.freshmart.security.FieldCipher.isErased(rs.getString(13)) ? "(address erased on the customer's request)" : cipher.decrypt(rs.getString(13), "order.address:" + id)) : null, items, rs.getBigDecimal(14)))
                 .optional().orElseThrow(() -> ApiException.notFound("Order"));
     }
 

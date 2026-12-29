@@ -124,3 +124,21 @@ describe('loyalty points', () => {
     await waitFor(() => expect(r.backend.last('POST', '/api/v1/admin/loyalty/customers/c1/adjust')?.body).toEqual({ points: 50, reason: 'goodwill gift' }))
   })
 })
+
+describe('privacy', () => {
+  const cust = { id: 'c1', maskedPhone: '+91 ••••• 51959', language: 'ta', marketingConsent: true, status: 'ACTIVE' }
+  it('hides erasure from anyone who may only export, and needs the typed word before erasing', async () => {
+    const view = renderPage(<CustomersPage />, { permissions: ['CUSTOMER_VIEW', 'CUSTOMER_DATA_EXPORT'], routes: { 'GET /api/v1/admin/customers': { body: [cust] } } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Privacy...' }))
+    expect(screen.getByRole('button', { name: 'Download their data' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Erase this customer' })).not.toBeInTheDocument()
+    view.unmount()
+    const r = renderPage(<CustomersPage />, { permissions: ['CUSTOMER_VIEW', 'CUSTOMER_DATA_EXPORT', 'CUSTOMER_ERASE'], routes: { 'GET /api/v1/admin/customers': { body: [cust] }, 'POST /api/v1/admin/customers/c1/erase': { status: 204 } } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Privacy...' }))
+    await userEvent.type(screen.getByLabelText(/^Why/), 'asked by the customer')
+    expect(screen.getByRole('button', { name: 'Erase this customer' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText(/Type ERASE/), 'ERASE')
+    await userEvent.click(screen.getByRole('button', { name: 'Erase this customer' }))
+    await waitFor(() => expect(r.backend.last('POST', '/api/v1/admin/customers/c1/erase')?.body).toEqual({ reason: 'asked by the customer', confirm: 'ERASE' }))
+  })
+})
