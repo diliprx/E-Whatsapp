@@ -1,4 +1,4 @@
-# CI skeleton. NOTE: written in Phase 1 but NOT yet executed on GitHub (no remote exists). Verify on first push.
+# CI. First executed on GitHub 2026-12-29 (see docs/IMPLEMENTATION_STATUS.md for results).
 name: ci
 on: [push, pull_request]
 permissions: { contents: read }
