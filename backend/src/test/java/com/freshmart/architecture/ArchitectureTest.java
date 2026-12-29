@@ -65,6 +65,14 @@ class ArchitectureTest {
                     .should().notHaveRawType(double.class).andShould().notHaveRawType(float.class)
                     .andShould().notHaveRawType(Double.class).andShould().notHaveRawType(Float.class);
 
+    /** Nothing but the payment module (after staff verification) may turn an unpaid order into a paid one. */
+    @ArchTest static final ArchRule only_payment_module_confirms_orders =
+            noClasses().that().resideOutsideOfPackages("..payment..", "..orders..")
+                    .should().callMethod(com.freshmart.orders.OrderService.class, "confirmPayment", UUID.class, String.class);
+
+    @ArchTest static final ArchRule orders_never_depend_on_payment_or_finance =
+            noClasses().that().resideInAPackage("..orders..").should().dependOnClassesThat().resideInAnyPackage("..payment..", "..finance..", "..expense..");
+
     @ArchTest static final ArchRule no_standard_streams = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
     @ArchTest static final ArchRule no_java_util_logging = NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
     @ArchTest static final ArchRule no_generic_exceptions = NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;

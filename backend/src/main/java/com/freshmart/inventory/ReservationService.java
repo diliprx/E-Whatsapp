@@ -89,6 +89,14 @@ public class ReservationService {
         return n;
     }
 
+    /** Extends (never shortens) an active reservation, e.g. while staff verify a customer's payment. */
+    @Transactional
+    public void extend(UUID reservationId, java.time.Instant until) {
+        UUID store = StoreContext.require();
+        if (until.isAfter(clock.instant().plus(Duration.ofHours(24)))) throw ApiException.badRequest("INVALID_EXTENSION", "Extension too long");
+        repo.extendReservation(store, reservationId, until);
+    }
+
     /** Puts units of a cancelled, already-sold order back on the shelf (compensating RETURN movement). Callers guard it to run once. */
     @Transactional
     public void restock(UUID productId, BigDecimal baseQty, String orderRef) {

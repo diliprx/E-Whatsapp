@@ -83,3 +83,21 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Customer PII encrypted/minimised (DPDP) | `CustomerService`, AES-GCM + HMAC lookup | `customerPiiEncryptedMaskedAndNormalised` |
 | Payment verification, refunds, coupons/loyalty, invoices | - | **Not implemented** (Phase 4+) |
 | Customer erasure/export | - | **Not implemented** |
+
+---
+
+## Phase 4 additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Screenshot / user UTR is not proof | claim vs verify split | `customerClaimNeverPaysAnOrderAnd...`, `onlyOwnerAndFinanceCanVerify...` |
+| Payment verification separately authorised, audited | `PAYMENT_VERIFY` + MFA step-up, audit `PAYMENT_VERIFIED` | `verificationConfirmsOrderSellsStock...`, `RbacMatrixIT.paymentVerificationNeedsFreshMfaStepUp` |
+| No order becomes paid without verification | ArchUnit `only_payment_module_confirms_orders`; no staff status path | `ArchitectureTest`, `OrderFlowIT.deliveryLifecycleWithRoleBoundaries` |
+| Exact amount, no float | `numeric(14,2)`, BigDecimal compare | `amountMustMatchExactlyAndNothingChangesOnMismatch` |
+| One bank credit = one payment | partial unique index | `oneBankCreditCannotVerifyTwoOrders` |
+| Atomic verify + confirm + ledger | single transaction | `verificationOfACancelledOrderIsRefusedAndRollsBackCompletely`, `tenConcurrentVerifiers...` |
+| Double-entry ledger balances | deferred constraint trigger + service check | `databaseRefusesTamperingWithPaymentsRefundsAndTheLedger`, `ledgerReportBalances...` |
+| Financial records immutable, corrected by compensating entries | append-only grants/triggers, reversing journals | same; `expensesPostToTheLedgerAndAreCorrectedOnlyByVoid` |
+| Refund: request/approve/pay by different authorities | `RefundService` | `refundNeedsRequestApprovalAndPayoutByDifferentAuthorities` |
+| Expenses recorded and corrected with audit | `ExpenseService` | `expensesPostToTheLedger...` |
+| Purchases, COGS, reconciliation, daily profit reports | - | **Not implemented** |

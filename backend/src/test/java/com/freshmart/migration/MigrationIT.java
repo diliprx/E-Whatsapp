@@ -28,7 +28,7 @@ class MigrationIT extends IntegrationTest {
 
     @Test void allMigrationsAppliedAndChecksumsValid() {
         flyway.validate();
-        assertThat(flyway.info().applied()).hasSize(10);
+        assertThat(flyway.info().applied()).hasSize(11);
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -63,7 +63,7 @@ class MigrationIT extends IntegrationTest {
                     + "','DELETE') OR has_table_privilege('freshmart_app','" + t + "','TRUNCATE'))::text")).containsExactly("false");
         }
         assertThat(column("SELECT has_table_privilege('freshmart_app','users','DELETE')::text")).containsExactly("false");
-        for (String t : List.of("stores", "roles", "permissions", "role_permissions")) {   // reference data is migration-managed
+        for (String t : List.of("stores", "roles", "permissions", "role_permissions", "ledger_accounts")) {   // reference data is migration-managed
             assertThat(column("SELECT (has_table_privilege('freshmart_app','" + t + "','INSERT') OR has_table_privilege('freshmart_app','" + t
                     + "','UPDATE') OR has_table_privilege('freshmart_app','" + t + "','DELETE'))::text")).containsExactly("false");
         }

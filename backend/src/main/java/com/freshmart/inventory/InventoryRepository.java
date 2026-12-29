@@ -125,6 +125,11 @@ public class InventoryRepository {
                 .param("s", store).param("now", Timestamp.from(now)).param("l", limit).query(UUID.class).list();
     }
 
+    public int extendReservation(UUID store, UUID id, Instant until) {
+        return jdbc.sql("UPDATE stock_reservations SET expires_at=:e WHERE id=:id AND store_id=:s AND status='ACTIVE' AND expires_at < :e")
+                .param("e", Timestamp.from(until)).param("id", id).param("s", store).update();
+    }
+
     private ReservationRow mapReservation(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
         return new ReservationRow((UUID) rs.getObject(1), (UUID) rs.getObject(2), rs.getBigDecimal(3), rs.getString(4), rs.getString(5), rs.getTimestamp(6).toInstant());
     }

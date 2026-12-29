@@ -134,6 +134,15 @@ public class OrderService {
         audit.record(null, "system", "ORDER_CONFIRMED", "order", orderId.toString(), Map.of("paymentRef", String.valueOf(paymentRef)));
     }
 
+    /** Keeps an unpaid order and its stock alive while staff verify a submitted payment. Extends only, never shortens. */
+    @Transactional
+    public void extendPaymentWindow(UUID orderId, Instant until) {
+        UUID store = StoreContext.require();
+        if (jdbc.sql("UPDATE orders SET expires_at=:u WHERE id=:id AND store_id=:s AND status='PENDING_PAYMENT' AND expires_at < :u")
+                .param("u", Timestamp.from(until)).param("id", orderId).param("s", store).update() == 0) return;
+        for (UUID r : reservationIds(store, orderId)) reservations.extend(r, until);
+    }
+
     /** Expires unpaid orders and frees their stock. Safe to run concurrently and repeatedly. */
     @Transactional
     public int expireDue(int batch) {

@@ -38,3 +38,14 @@ Accepted. `PricingEngine` is pure and deterministic (HALF_UP per line, GST-inclu
 
 ## ADR-024: Payment confirmation is a system transition
 Accepted. `PENDING_PAYMENT -> CONFIRMED` is exposed only as `OrderService.confirmPayment`, to be invoked by the Phase 4 payment-verification service after an authorised, MFA-stepped-up, audited staff action. No staff status endpoint can set it. Confirmation commits the reservations in the same transaction, so an expired reservation blocks confirmation instead of overselling.
+
+---
+
+## ADR-025: Double-entry ledger with deferred balance constraint
+Accepted. Every money event (payment receipt, refund, expense, void) posts a journal keyed by (ref_type, ref_id, kind), so it can post once. Balance is checked in code and by a deferred constraint trigger at commit. Corrections are reversing journals. Sales are recorded net of included GST. Chosen over single-entry totals because reports, refunds and later COGS must reconcile to one source of truth.
+
+## ADR-026: Payment claims extend the stock hold; verification is all-or-nothing
+Accepted. A customer claim extends the order/reservation expiry by 4 hours (extend-only, enforced by trigger). Verification, order confirmation and ledger posting share one transaction, so a verification can never leave money recorded without the stock sale (or the reverse). Rejected alternative: confirm first and reconcile later (creates paid-but-unfulfillable orders).
+
+## ADR-027: Refund self-approval exception for the owner
+Accepted. The approver must differ from the requester, except an OWNER (single-owner shop) may approve their own request; this is flagged `self_approved` and audited as `REFUND_SELF_APPROVED`. Only the owner holds both order-management and refund-approval authority, so in practice other roles cannot reach self-approval.

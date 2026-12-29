@@ -130,3 +130,27 @@ MANAGER changes prices, stock and orders, so `V007` sets `roles.mfa_required = t
 - Customer erasure/export (DPDP rights) not yet built; PII is encrypted and minimised but there is no deletion workflow.
 - GST-inclusive pricing is an assumption pending accountant sign-off. Tax-unconfigured products are blocked from sale until classified.
 - Order-number counter serialises concurrent checkouts per store (acceptable for one shop; revisit for multi-shop scale).
+
+---
+
+## Phase 4 - Manual payments, refunds, ledger, expenses (2026-12-29) - PARTIAL by design
+
+**Exit criteria "ledger balances; no unverified payment reaches PAID": PASS. 154/154 tests green (`./mvnw clean verify`: 38 unit/arch + 116 IT).**
+
+### Delivered
+- **V011:** `payments`, `refunds`, double-entry `ledger_journals`/`ledger_lines` (+ seeded `ledger_accounts`), `expenses`/`expense_voids`. The books are checked for balance by a deferred DB constraint at commit; journals, lines, expenses and voids are append-only; payments/refunds are forward-only state machines guarded by triggers; one bank reference can verify only one payment; one verified payment per order. Reservation expiry may now be extended (never shortened).
+- **Payments:** a customer's UTR/screenshot is only a *claim* (`PaymentService.submitClaim`, internal for Phase 5). Staff with `PAYMENT_VERIFY` + fresh MFA verify against the bank/UPI statement; amount must equal the order total exactly. Verification, order confirmation (stock sold) and ledger posting are one transaction. A claim extends the order/stock hold by 4 hours so staff are not racing the 30-minute window. Staff can also record cash/UPI received at the counter (same rules). Only the payment module may call `OrderService.confirmPayment` (ArchUnit rule).
+- **Refunds:** request (order staff) -> approve (owner, `REFUND_APPROVE` + MFA) -> mark paid (finance, with the real payout reference). Full refunds only. The ledger is corrected with a reversing journal. Finance cannot approve; manager cannot approve or pay.
+- **Ledger and reports:** `GET /api/v1/admin/reports/ledger[?from&to]` per-account totals with a `balanced` flag (`FINANCE_VIEW`). Sales are booked net of included GST, GST payable and delivery income separately.
+- **Expenses:** record (`EXPENSE_RECORD`), list (`FINANCE_VIEW`), void with reason (`EXPENSE_CORRECT` + MFA) which posts a reversing journal.
+
+### Tests added (+18)
+`PaymentFlowIT` 16 + 2 architecture rules. Includes: claim never pays an order; stock stays held 90 minutes while a claim is pending; stale staff session cannot verify; exact-amount rule (6 mismatches); one bank credit cannot verify two orders (case-insensitive); role matrix (manager/order staff refused); verification of a cancelled order rolls back completely; 10 concurrent verifiers post once; refund separation of duties and exact ledger reversal; DB refuses tampering and unbalanced journals; expenses void; ledger report balanced.
+
+### NOT done in Phase 4 (deferred, not claimed)
+- **Supplier purchases, inventory valuation and COGS.** Order lines do not snapshot cost price yet, so profit/COGS would be fiction. Needs a new migration (cost snapshot + purchase receipts) - next work item.
+- **Bank/cash reconciliation** (`RECONCILIATION_MANAGE` exists as a permission only) and statement import.
+- **Partial refunds, overpayment/underpayment handling.** Mismatching amounts are refused; staff must handle them outside the system.
+- **Late payment on an already cancelled/expired order**: verification is refused; staff reject the claim and refund manually - no automated workflow.
+- Reports are one ledger endpoint (no daily sales/profit report, no CSV export, no GST return summary). Delivery-fee GST treatment is unconfirmed (accountant).
+- Opening balances/owner capital journals are not provided.
