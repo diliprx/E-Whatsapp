@@ -94,3 +94,10 @@ app:
     owner-password: ${BOOTSTRAP_OWNER_PASSWORD:}
   openapi:
     enabled: false
+  whatsapp:                                    # all values come from the environment; empty = integration disabled (nothing is sent, webhooks are refused)
+    verify-token: ${WHATSAPP_VERIFY_TOKEN:}
+    app-secret: ${WHATSAPP_APP_SECRET:}
+    access-token: ${WHATSAPP_ACCESS_TOKEN:}
+    phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}
+    api-version: ${WHATSAPP_API_VERSION:}      # e.g. the version shown in your Meta app dashboard; deliberately not defaulted
+    upi-id: ${SHOP_UPI_ID:}                    # shop's public UPI handle shown to customers (not a secret)

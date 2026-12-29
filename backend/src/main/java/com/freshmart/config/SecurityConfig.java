@@ -55,7 +55,8 @@ public class SecurityConfig {
 
         http
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))   // our own DB-backed sessions
-            .csrf(c -> c.csrfTokenRepository(csrfRepo).csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+            .csrf(c -> c.csrfTokenRepository(csrfRepo).csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                    .ignoringRequestMatchers("/webhooks/whatsapp"))     // authenticated by HMAC signature, not by cookie
             .cors(c -> c.configurationSource(corsSource(props)))
             .httpBasic(b -> b.disable())
             .formLogin(f -> f.disable())
@@ -70,6 +71,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                .requestMatchers("/webhooks/whatsapp").permitAll()                         // GET challenge + signed POST; the controller verifies
                 .requestMatchers("/api/v1/auth/mfa/enroll/**").hasAuthority("PENDING_MFA_ENROLL")
                 .requestMatchers("/api/v1/auth/mfa/verify").hasAnyAuthority("PENDING_MFA_VERIFY", "SESSION_ACTIVE")
                 .requestMatchers("/api/v1/auth/password").hasAnyAuthority("PENDING_PASSWORD_CHANGE", "SESSION_ACTIVE")

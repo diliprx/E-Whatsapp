@@ -57,3 +57,17 @@ Accepted. Each product keeps a weighted-average cost per base unit, updated atom
 
 ## ADR-029: Reconciliation is an immutable manual comparison
 Accepted. A reconciliation records ledger balance vs counted/statement balance with an explanation; it never edits history. Any adjustment is a separate over/short journal chosen explicitly by the user. Statement import and line matching are deferred.
+
+---
+
+## ADR-030: Webhook authenticated by signature; tenant is server-side
+Accepted. `/webhooks/whatsapp` is open at the HTTP layer and CSRF-exempt, but every POST must carry a valid HMAC-SHA256 of the raw body. The tenant is resolved by `TenantRunner` (default store now; verified phone-number-id route table for multi-shop later), never from payload content. Only the `whatsapp` module may use `TenantRunner` (ArchUnit).
+
+## ADR-031: One transaction per inbound message; refusals roll back whole
+Accepted. The JPA dialect has no savepoints, so a refused request (a business rule) rolls back the entire attempt (cart, order, state) and a second small transaction stores the inbound message and the explanation. The WhatsApp message id is the idempotency key end to end, so Meta retries are safe.
+
+## ADR-032: Orders announce by event; the chat module listens
+Accepted. `OrderStatusChanged` is published inside the order transaction and consumed AFTER_COMMIT by `whatsapp.OrderNotifier`. `orders` never depends on `whatsapp` (ArchUnit). A failed notification can never fail an order.
+
+## ADR-033: The chat module's own persistence is a service, not a repository
+Accepted. `ConversationService` owns only the `whatsapp_*` tables. The rule "channel/AI code never uses repositories" is about domain data: the engine reaches customers, carts, orders and payments only through their services.

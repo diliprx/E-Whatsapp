@@ -11,6 +11,7 @@ import com.freshmart.inventory.ReservationService;
 import com.freshmart.security.FieldCipher;
 import com.freshmart.store.StoreContext;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -45,9 +46,11 @@ public class OrderService {
     private final AuditService audit;
     private final Clock clock;
     private final int paymentWindowMinutes;
+    private final ApplicationEventPublisher events;
 
     public OrderService(JdbcClient jdbc, CartService carts, CustomerService customers, DeliveryZoneService zones, ReservationService reservations,
-                        FieldCipher cipher, AuditService audit, Clock clock, @Value("${app.commerce.payment-window-minutes:30}") int paymentWindowMinutes) {
+                        FieldCipher cipher, AuditService audit, Clock clock, ApplicationEventPublisher events, @Value("${app.commerce.payment-window-minutes:30}") int paymentWindowMinutes) {
+        this.events = events;
         this.jdbc = jdbc; this.carts = carts; this.customers = customers; this.zones = zones; this.reservations = reservations;
         this.cipher = cipher; this.audit = audit; this.clock = clock; this.paymentWindowMinutes = Math.max(5, Math.min(paymentWindowMinutes, 240));
     }
@@ -272,6 +275,25 @@ public class OrderService {
         jdbc.sql("INSERT INTO order_status_history(id, store_id, order_id, from_status, to_status, actor, note, created_at) VALUES (:id,:s,:o,:f,:t,:a,:n,:now)")
                 .param("id", UUID.randomUUID()).param("s", store).param("o", orderId).param("f", from == null ? null : from.name()).param("t", to.name())
                 .param("a", actor).param("n", note).param("now", Timestamp.from(clock.instant())).update();
+        if (from != to) {
+            var o = jdbc.sql("SELECT order_no, customer_id, fulfilment_type FROM orders WHERE id=:id AND store_id=:s").param("id", orderId).param("s", store)
+                    .query((rs, i) -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)}).single();
+            events.publishEvent(new OrderStatusChanged(store, orderId, o[0], UUID.fromString(o[1]), from, to, o[2]));
+        }
+    }
+
+    /** A customer's recent orders (newest first) for the chat channel. */
+    @Transactional(readOnly = true)
+    public List<Summary> recentForCustomer(UUID customerId, int limit) {
+        UUID store = StoreContext.require();
+        return jdbc.sql("SELECT id, order_no, status, fulfilment_type, total, created_at FROM orders WHERE store_id=:s AND customer_id=:c ORDER BY created_at DESC, id LIMIT :l")
+                .param("s", store).param("c", customerId).param("l", Math.max(1, Math.min(limit, 20)))
+                .query((rs, i) -> new Summary((UUID) rs.getObject(1), rs.getString(2), OrderStatus.valueOf(rs.getString(3)), rs.getString(4), rs.getBigDecimal(5), rs.getTimestamp(6).toInstant())).list();
+    }
+
+    @Transactional(readOnly = true)
+    public long openUnpaidCount(UUID customerId) {
+        return jdbc.sql("SELECT count(*) FROM orders WHERE store_id=:s AND customer_id=:c AND status='PENDING_PAYMENT'").param("s", StoreContext.require()).param("c", customerId).query(Long.class).single();
     }
 
     private OrderView load(UUID store, UUID id, boolean withAddress) {

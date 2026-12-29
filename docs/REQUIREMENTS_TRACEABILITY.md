@@ -118,3 +118,22 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Cash/bank reconciliation | `ReconciliationService` | `reconciliationMatchesVariesAndOptionallyAdjusts`, `shortageIsBookedAsAnExpense...` |
 | Immutable purchase/cost/reconciliation records | append-only grants + triggers | `databaseRefusesTamperingWithPurchasesCostsAndReconciliations` |
 | Bank statement import / line matching, supplier credit, GST input credit | - | **Not implemented** |
+
+---
+
+## Phase 5 additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Webhook authenticity (never trust webhooks) | HMAC-SHA256 on raw body, constant time | `unsignedOrBadlySignedPayloadsAreRejectedAndStoreNothing`, `handshakeChecksTheVerifyTokenAndNeverReflectsArbitraryInput` |
+| Replay / duplicate protection | unique (store, wamid) + idempotent checkout key | `aRedeliveredWebhookIsProcessedOnlyOnce` |
+| Chat can never confirm payment | claim only; staff `PAYMENT_VERIFY` + MFA | `customerCanBrowseOrderAndSubmitAPaymentClaimButOnlyStaffCanConfirmIt`, `imagesAreNotAcceptedAsProofOfPayment` |
+| No AI authority over price/stock/payment | engine has no AI; prices from server pricing | engine design + above tests |
+| PII encrypted at rest | per-row AES-GCM message bodies | `messageTextIsEncryptedAtRest` |
+| Reliable outbound messaging | outbox with lease/backoff | `outboxSendsOnceAndRetries...`, `permanentRejectionsFail...` |
+| WhatsApp 24 h session rule | outbox + staff reply refuse | `freeFormMessagesAreNotSent...`, `staffCannotReplyAfterTheWindow...` |
+| Human handover | takeover/reply/release, audited | `staffCanTakeOverReplyAndHandBackToTheBot` |
+| Abuse limits | 3 unpaid orders, 30 msg/min | `thereIsACapOnUnpaidOrders...`, `aFloodFromOneCustomerIsThrottled` |
+| Consent withdrawal | STOP | `stopWithdrawsMarketingConsentAndIsAudited` |
+| Native-language messages (5 languages) | **mechanism only; English text only** | `languageSwitchWorksAndFallsBack...` |
+| Templates, buttons, media, AI understanding | - | **Not implemented** |

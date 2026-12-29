@@ -18,10 +18,12 @@ import java.time.Clock;
 @AutoConfigureMockMvc
 @Import(IntegrationTest.ClockConfig.class)
 public abstract class IntegrationTest {
+    public static final String WA_APP_SECRET = "test-app-secret-" + java.util.UUID.randomUUID();     // random per run, never a real secret
 
     @TestConfiguration
     static class ClockConfig {
         @Bean @Primary MutableClock testClock() { return new MutableClock(); }
+        @Bean @Primary FakeWhatsAppClient fakeWhatsAppClient() { return new FakeWhatsAppClient(); }
     }
 
     @DynamicPropertySource
@@ -36,6 +38,13 @@ public abstract class IntegrationTest {
         r.add("spring.data.redis.password", () -> TestInfra.REDIS_PW);
         r.add("app.security.encryption-key", () -> TestInfra.ENC_KEY);
         r.add("app.security.hmac-key", () -> TestInfra.HMAC_KEY);
+        r.add("app.whatsapp.verify-token", () -> "test-verify-token-not-real");
+        r.add("app.whatsapp.app-secret", () -> WA_APP_SECRET);
+        r.add("app.whatsapp.access-token", () -> "test-access-token-not-real");
+        r.add("app.whatsapp.phone-number-id", () -> "1234567890");
+        r.add("app.whatsapp.api-version", () -> "vTEST");
+        r.add("app.whatsapp.upi-id", () -> "testshop@upi");
+        r.add("app.whatsapp.outbox-job-enabled", () -> "false");       // tests drive the outbox explicitly
     }
 
     @Autowired protected MockMvc mvc;

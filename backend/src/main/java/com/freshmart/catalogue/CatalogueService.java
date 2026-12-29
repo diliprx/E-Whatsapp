@@ -195,6 +195,21 @@ public class CatalogueService {
         return new ProductInfo(r.id(), r.name(), UnitType.valueOf(r.unitType()), r.active());
     }
 
+    public record ShopProduct(UUID id, String name, UnitType unitType, BigDecimal price, BigDecimal priceUnitQty) {}
+
+    /** Customer-facing search (chat): active products only, name in the customer's language when a translation exists. */
+    @Transactional(readOnly = true)
+    public List<ShopProduct> shopSearch(UUID storeId, String q, String lang, int limit) {
+        String query = q == null ? "" : q.trim();
+        if (query.length() < 2 || query.length() > 80) return List.of();
+        List<ShopProduct> out = new ArrayList<>();
+        for (ProductRow r : repo.products(storeId, query, null, true, Math.max(1, Math.min(limit, 10)), 0)) {
+            String name = repo.translations(storeId, r.id()).stream().filter(t -> t.lang().equals(lang)).map(TranslationRow::name).findFirst().orElse(r.name());
+            out.add(new ShopProduct(r.id(), name, UnitType.valueOf(r.unitType()), r.sellingPrice(), r.priceUnitQty()));
+        }
+        return out;
+    }
+
     /** Server-side price/tax source of truth for pricing and checkout snapshots. */
     @Transactional(readOnly = true)
     public java.util.Optional<ProductRow> pricingRow(UUID storeId, UUID productId) { return repo.product(storeId, productId); }

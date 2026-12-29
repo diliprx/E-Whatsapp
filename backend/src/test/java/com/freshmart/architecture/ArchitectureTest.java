@@ -76,4 +76,14 @@ class ArchitectureTest {
     @ArchTest static final ArchRule no_standard_streams = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
     @ArchTest static final ArchRule no_java_util_logging = NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
     @ArchTest static final ArchRule no_generic_exceptions = NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
+
+    /** The unauthenticated channel may resolve a tenant only through TenantRunner, and only the whatsapp module may use it. */
+    @ArchTest
+    static final ArchRule only_whatsapp_uses_the_tenant_runner =
+            noClasses().that().resideOutsideOfPackages("..store..", "..whatsapp..").should().dependOnClassesThat().haveFullyQualifiedName("com.freshmart.store.TenantRunner");
+
+    /** Order code announces changes by event; it must never know about the chat channel. */
+    @ArchTest
+    static final ArchRule orders_never_depend_on_whatsapp =
+            noClasses().that().resideInAPackage("..orders..").should().dependOnClassesThat().resideInAPackage("..whatsapp..");
 }

@@ -179,3 +179,33 @@ Weighted-average arithmetic (30/kg then 40/kg -> 35/kg), opening stock to equity
 - **Supplier credit / accounts payable**, supplier payments, purchase returns, landed costs and batch/expiry-wise costing are not built. Purchases are paid at the time of entry (cash or bank).
 - GST input credit on purchases is not tracked (accountant decision pending). No CSV/PDF export. No GST returns data.
 - Weighted-average void recomputation assumes no re-costing in between (valid because sales do not change the average).
+
+---
+
+## Phase 5 - WhatsApp gateway and conversation engine (2026-12-29)
+
+**198/198 tests green (`./mvnw clean verify`: 40 unit/arch + 158 IT). Built and tested against a fake Cloud API client only: NOTHING has been exchanged with Meta yet.** No WhatsApp account, token or number has been connected; real-world behaviour (payload variants, template approval, delivery) is unverified until you run it against Meta's sandbox.
+
+### Delivered
+- **V013:** `whatsapp_conversations`, `whatsapp_messages` (FORCE RLS; app role has no DELETE). Message text encrypted per row (AES-GCM, row-bound AAD). Unique `(store_id, wamid)` is the replay/duplicate guard.
+- **Webhook** `GET/POST /webhooks/whatsapp`: handshake with constant-time verify-token compare (challenge restricted to `[A-Za-z0-9_-]`); every POST authenticated by HMAC-SHA256 of the raw body (`X-Hub-Signature-256`), constant-time. Unconfigured secret = 503. CSRF exempt for this path only (signature replaces it). The tenant is never taken from the payload.
+- **Conversation engine** (deterministic; no AI in this phase): greeting/help, product search by name with optional quantity ("2 kg tomato"), numbered choices, quantity prompts, cart/clear, checkout with pickup or delivery (pincode checked against delivery zones), `PAID <ref>` creates a payment *claim only*, status, cancel unpaid order, language switch, `STOP` withdraws marketing consent, `AGENT` hands over to a person, 3 misunderstandings auto-hand-over. Images/audio never count as payment proof.
+- **Safety:** checkout idempotency key is the WhatsApp message id (webhook retries cannot double-order); cap of 3 unpaid orders per customer (stock-hold abuse); 30 msgs/min per customer; foreign/malformed numbers ignored; business-rule refusals roll back the whole attempt and the customer gets the reason.
+- **Outbox:** queued -> lease -> HTTPS send outside any DB transaction -> SENT / retry with exponential backoff / FAILED. Permanent 4xx never retried. Free-form text is refused after 24 h of customer silence (needs an approved template). Delivery receipts only move forward.
+- **Order notifications** after commit (confirmed, preparing, ready, out for delivery, delivered, cancelled, expired) via an event; `orders` has no dependency on `whatsapp`.
+- **Staff inbox** `/api/v1/admin/conversations` (`CUSTOMER_SUPPORT_HANDLE`): list, read thread (audited), take over, reply (only the assigned agent, only inside 24 h), release. Reply text is never written to the audit log.
+- **Message catalogue** (`resources/whatsapp/messages_en.properties`); other languages fall back to English per key.
+
+### Tests added (+28): `WhatsAppIT` (26), 2 architecture rules
+Handshake; unsigned/bad/foreign-body signatures rejected with nothing stored; end-to-end order by chat -> claim -> staff verification -> notification; claim and "please confirm" text never confirm an order; delivery/pincode flow with fee; cancel releases stock; unpaid-order cap; redelivered webhook processed once; encryption at rest; foreign numbers ignored; images not proof; gibberish -> human; flood throttled; STOP audited; language fallback; outbox retry/permanent failure/24h window; receipt ordering; takeover/reply/release, assignment and RBAC.
+
+### NOT done / limitations (be aware)
+- **Not run against Meta.** Needs your Meta app (see `docs/operations/EXTERNAL_PREREQUISITES.md`). Payload shapes follow Meta's documented format but are unverified against live traffic.
+- **Templates:** outside the 24 h window nothing can be sent (failed with a clear error). Order notifications to customers who have been silent >24 h need Meta-approved *template* messages: not implemented.
+- **Translations:** only English text exists. ta/ml/te/kn/hi must be written/reviewed by native speakers before being added (machine translation of customer messages is not acceptable here). Customers can pick a language; messages fall back to English.
+- **Free-text understanding is keyword/regex only** (English + a few greetings). Tanglish/vernacular search, typo tolerance, and AI assistance arrive in Phase 6.
+- **Interactive buttons/lists, location, media download, catalogue messages:** not built (text only).
+- **Webhook has no per-IP throttle** (signature check is cheap; Meta IPs are shared). Add at the edge (Nginx) in Phase 10.
+- **Single-shop routing:** the webhook always maps to the default store. Multi-shop needs a verified phone-number-id -> store table.
+- **Message retention/erasure policy** for chat history not yet implemented (DPDP; Phase 9). Chat text is encrypted but kept indefinitely.
+- Marketing opt-in capture is not built (Phase 7); the bot only ever withdraws consent.

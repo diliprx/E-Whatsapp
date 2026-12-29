@@ -114,4 +114,39 @@ public class CustomerService {
     }
 
     private static String clip(String s, int max) { String t = s.trim(); return t.length() > max ? t.substring(0, max) : t; }
+
+    /** Customer's WhatsApp id (91 + 10 digits) for the outbound channel only. */
+    @Transactional(readOnly = true)
+    public String phoneForChannel(UUID customerId) { return "91" + phone(customerId); }
+
+    @Transactional(readOnly = true)
+    public String phone(UUID customerId) {
+        UUID store = StoreContext.require();
+        return jdbc.sql("SELECT phone_enc FROM customers WHERE store_id=:s AND id=:id").param("s", store).param("id", customerId).query(String.class).optional()
+                .map(e -> cipher.decrypt(e, "customer.phone:" + customerId)).orElseThrow(() -> ApiException.notFound("Customer"));
+    }
+
+    @Transactional(readOnly = true)
+    public String language(UUID customerId) {
+        return jdbc.sql("SELECT language FROM customers WHERE store_id=:s AND id=:id").param("s", StoreContext.require()).param("id", customerId).query(String.class).optional().orElse("en");
+    }
+
+    @Transactional
+    public void setLanguage(UUID customerId, String language) {
+        if (!Set.of("en", "ta", "ml", "te", "kn", "hi").contains(language)) throw ApiException.badRequest("UNSUPPORTED_LANGUAGE", "Unsupported language");
+        jdbc.sql("UPDATE customers SET language=:l WHERE store_id=:s AND id=:id").param("l", language).param("s", StoreContext.require()).param("id", customerId).update();
+    }
+
+    /** Withdraws marketing consent (customer sent STOP). Consent is never assumed or re-enabled by the bot. */
+    @Transactional
+    public void withdrawMarketingConsent(UUID customerId) {
+        jdbc.sql("UPDATE customers SET marketing_consent=false WHERE store_id=:s AND id=:id").param("s", StoreContext.require()).param("id", customerId).update();
+        audit.record(null, "customer:" + customerId, "MARKETING_CONSENT_WITHDRAWN", "customer", customerId.toString(), Map.of());
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> latestAddressId(UUID customerId) {
+        return jdbc.sql("SELECT id FROM customer_addresses WHERE store_id=:s AND customer_id=:c AND NOT removed ORDER BY created_at DESC LIMIT 1")
+                .param("s", StoreContext.require()).param("c", customerId).query(UUID.class).optional();
+    }
 }

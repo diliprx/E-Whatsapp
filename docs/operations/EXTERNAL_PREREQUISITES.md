@@ -18,3 +18,13 @@ No credential is created, invented or stored by the codebase. Items below must b
 | 12 | CA sign-off on GST per category and invoice format; lawyer review of policies | Pre-launch | Owner | Professional fees |
 | 13 | Shop staff to validate regional product names (5 languages) and translations | Phase 2 | Owner/staff + native-speaker reviewers | – |
 | 14 | Monitoring/alerting destination (email/WhatsApp/Slack) | Phase 10 | Owner | – |
+
+---
+
+## WhatsApp Cloud API (needed to try Phase 5 for real)
+You provide (nothing is needed to run the tests):
+1. A Meta developer account and an app with the WhatsApp product. Use Meta's **test phone number** first (no real shop number, no real customers).
+2. Put these in your local, git-ignored `.env`: `WHATSAPP_VERIFY_TOKEN` (any long random string you choose), `WHATSAPP_APP_SECRET` (app dashboard), `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_API_VERSION` (as shown in your dashboard), `SHOP_UPI_ID`. **Do not paste them into chat or commit them.**
+3. A public HTTPS URL for the callback `/webhooks/whatsapp` (e.g. a tunnel for development). This needs your approval each time: it exposes the local app to the internet.
+4. Add your own personal number as a test recipient in Meta's dashboard.
+Later (production): business verification, a dedicated number, approved message templates (needed for any message outside the 24 h window), and a permanent system-user token.

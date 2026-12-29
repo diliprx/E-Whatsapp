@@ -26,4 +26,15 @@ public final class Hashing {
             throw new IllegalStateException(e);
         }
     }
+
+    /** Lower-case hex HMAC-SHA256 of raw bytes (webhook signatures). */
+    public static String hmacSha256Hex(byte[] key, byte[] data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return java.util.HexFormat.of().formatHex(mac.doFinal(data));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }

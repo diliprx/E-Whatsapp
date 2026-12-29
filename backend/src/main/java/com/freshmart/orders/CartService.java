@@ -25,11 +25,22 @@ public class CartService {
     public CartService(JdbcClient jdbc, CatalogueService catalogue, Clock clock) { this.jdbc = jdbc; this.catalogue = catalogue; this.clock = clock; }
 
     @Transactional
-    public void setQuantity(UUID customerId, UUID productId, BigDecimal value, Unit unit) {
+    public void setQuantity(UUID customerId, UUID productId, BigDecimal value, Unit unit) { put(customerId, productId, value, unit, false); }
+
+    /** Adds to what is already in the cart (chat flow: "2 kg tomato" twice = 4 kg). */
+    @Transactional
+    public void addQuantity(UUID customerId, UUID productId, BigDecimal value, Unit unit) { put(customerId, productId, value, unit, true); }
+
+    private void put(UUID customerId, UUID productId, BigDecimal value, Unit unit, boolean add) {
         UUID store = StoreContext.require();
         var product = catalogue.pricingRow(store, productId).orElseThrow(() -> ApiException.notFound("Product"));
         if (!product.active()) throw ApiException.conflict("PRODUCT_INACTIVE", "Product is not available");
         Quantity q = Quantity.of(value, unit).requireType(UnitType.valueOf(product.unitType()));
+        if (add) {
+            BigDecimal existing = jdbc.sql("SELECT ci.quantity FROM cart_items ci JOIN carts c ON c.id = ci.cart_id WHERE c.store_id=:s AND c.customer_id=:c AND ci.product_id=:p")
+                    .param("s", store).param("c", customerId).param("p", productId).query(BigDecimal.class).optional().orElse(BigDecimal.ZERO);
+            q = Quantity.ofBase(existing.add(q.base()), q.type());          // re-validates the 10,000 kg ceiling
+        }
         UUID cart = cartId(store, customerId, true);
         jdbc.sql("SELECT id FROM carts WHERE id=:c FOR UPDATE").param("c", cart).query(UUID.class).single();       // serialise edits of one cart
         boolean exists = jdbc.sql("SELECT count(*) FROM cart_items WHERE cart_id=:c AND product_id=:p").param("c", cart).param("p", productId).query(Long.class).single() > 0;
