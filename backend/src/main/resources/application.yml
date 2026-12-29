@@ -87,6 +87,7 @@ app:
     ip-requests-per-minute: 30
     mfa-recent-window: 10m
     mfa-issuer: FreshMart
+    mfa-for-all-staff: ${MFA_FOR_ALL_STAFF:true}   # every staff account must enrol and use an authenticator app
   cors:
     allowed-origins: []
   bootstrap:

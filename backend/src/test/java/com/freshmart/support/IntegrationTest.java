@@ -17,6 +17,8 @@ import java.time.Clock;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(IntegrationTest.ClockConfig.class)
+/** Most tests log in as role fixtures without an authenticator, so the "every staff member needs MFA" default is relaxed here; MandatoryMfaIT turns it back on. */
+@org.springframework.test.context.TestPropertySource(properties = "app.security.mfa-for-all-staff=false")
 public abstract class IntegrationTest {
     public static final String WA_APP_SECRET = "test-app-secret-" + java.util.UUID.randomUUID();     // random per run, never a real secret
 

@@ -15,7 +15,7 @@ class TotpServiceTest {
     private static final String SECRET = TotpService.base32("12345678901234567890".getBytes(StandardCharsets.US_ASCII));
 
     private TotpService at(long epochSecond) {
-        var props = new AppProperties(null, new AppProperties.Security("k", "h", true, null, null, 5, null, 30, null, "FreshMart"), null, null, null);
+        var props = new AppProperties(null, new AppProperties.Security("k", "h", true, null, null, 5, null, 30, null, "FreshMart", true), null, null, null);
         return new TotpService(Clock.fixed(Instant.ofEpochSecond(epochSecond), ZoneOffset.UTC), props);
     }
 

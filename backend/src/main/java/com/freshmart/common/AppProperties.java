@@ -23,7 +23,8 @@ public record AppProperties(Store store, Security security, Cors cors, Bootstrap
             @DefaultValue("15m") Duration loginFailureWindow,
             @DefaultValue("30") int ipRequestsPerMinute,
             @DefaultValue("10m") Duration mfaRecentWindow,
-            @DefaultValue("FreshMart") String mfaIssuer) {}
+            @DefaultValue("FreshMart") String mfaIssuer,
+            @DefaultValue("true") boolean mfaForAllStaff) {}      // true: every staff role needs the authenticator code, not only OWNER/MANAGER/FINANCE
 
     public record Cors(@DefaultValue List<String> allowedOrigins) {}
 

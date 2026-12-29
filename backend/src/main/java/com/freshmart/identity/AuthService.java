@@ -99,7 +99,7 @@ public class AuthService {
     }
 
     private SessionState afterPassword(UserAccount user) {
-        boolean required = roles.grantsOf(user.getStoreId(), user.getId()).mfaRequired();
+        boolean required = props.security().mfaForAllStaff() || roles.grantsOf(user.getStoreId(), user.getId()).mfaRequired();
         boolean enrolled = mfa.find(user.getStoreId(), user.getId()).map(MfaRepository.MfaRow::confirmed).orElse(false);
         if (enrolled) return SessionState.PENDING_MFA_VERIFY;
         return required ? SessionState.PENDING_MFA_ENROLL : SessionState.ACTIVE;

@@ -326,3 +326,14 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 - The staff inbox shows a tap as its raw id (e.g. `q:<id>:3`) rather than the label.
 - Delivery order assignment and the rider's view of the pin are staff-dashboard work (Phase 8 slice 2).
 
+---
+
+## Phase 8d - Authenticator app required for every staff account (2026-12-29)
+
+**Decision (owner):** staff sign in with password + authenticator-app code; the SMS code option (branch `phase-8c-staff-sms-otp`, not merged) is parked because an SMS provider outage would lock everyone out. 271 backend tests green (71 unit + 200 integration).
+
+- New setting `MFA_FOR_ALL_STAFF` (default **true**): every role, including delivery and order staff, must enrol an authenticator app at first login and enter a code on every login. Before this only OWNER, MANAGER and FINANCE_STAFF were forced. Sensitive actions still ask for a fresh code after 10 minutes. Recovery codes (shown once at enrolment) remain the fallback for a lost phone; the owner can also reset a person's authenticator.
+- Test: `MandatoryMfaIT` (a delivery-staff account cannot reach the dashboard until enrolled; every later login needs a code).
+
+**Limitations:** the setup screen shows the key for manual entry (no QR code); a staff member without a smartphone app cannot sign in; the owner losing both phone and recovery codes needs a database-level reset (runbook in Phase 10).
+
