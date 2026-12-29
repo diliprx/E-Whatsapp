@@ -380,3 +380,21 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 - **Dashboard:** Customers page, "Privacy..." (download / erase with typed confirmation).
 - **Not done / honest limits:** (1) Which records the law requires you to keep, and for how long (GST/accounts retention, consumer-protection records), is undecided: confirm with your accountant/lawyer before relying on erasure. (2) Customer name/phone may still exist in staff-made backups and in WhatsApp/Meta's own systems, which we cannot erase. (3) No self-service request channel for customers; a request arrives by chat/phone and staff run it. (4) Delivery pincode (6 digits, a coarse area) and order totals are kept. (5) No automatic erasure of inactive customers; no retention for orders, payments or audit logs (kept). (6) `sms_otps` (unmerged SMS branch) will need its own retention rule. (7) Migration number V017 is now taken here; the unmerged SMS branch must renumber its migration before merging.
 
+---
+
+## Phase 10a - Production-shaped packaging and a first security scan (2026-12-29)
+**Status: images build and a full isolated stack ran locally. NOTHING IS DEPLOYED.** No domain, real certificate, hosting, monitoring or off-site backup exists.
+
+### Delivered
+- `backend/Dockerfile` (multi-stage, JRE only, non-root user), `dashboard/Dockerfile` (build, then unprivileged Nginx), `docker-compose.prod.yml` (nginx -> backend -> postgres/redis; only nginx publishes ports; database and cache on a network with no internet route; backend alone has outbound access for Meta; read-only filesystems, all Linux capabilities dropped, no-new-privileges), `infrastructure/nginx/nginx.conf` (TLS 1.2/1.3, HSTS, strict CSP, frame/MIME/referrer/permissions/COOP/CORP/COEP headers, per-address rate limits, 256 KB body cap, `/actuator` hidden, HTTP redirects to HTTPS, X-Forwarded-For overwritten so a client cannot fake its address), `scripts/backup.sh` (encrypted dump + checksum), `scripts/restore-check.sh` (restores into a throwaway container), `docs/operations/RUNBOOK.md`.
+- **Ran it:** an isolated stack with throwaway random secrets and a self-signed certificate (separate Docker project, other ports, your dev database untouched). Verified through nginx: dashboard and SPA routes served; `/actuator` 404; unauthenticated API 401; HTTP to HTTPS redirect; the Meta webhook challenge answers only with the right token (wrong token 403); unsigned webhook POST refused; security headers present once.
+- **Found and fixed while doing it:** webhook path in the proxy was wrong (the app serves `/webhooks/whatsapp`, not `/api/v1/...`); nginx dropped the security headers on pages that set their own `Cache-Control`; compose substituted variables from the wrong env file; nginx temp directory permissions on a read-only container.
+- **OWASP ZAP baseline** (`zap-baseline.py`, passive, unauthenticated) against that stack: 63 checks passed, 0 failures, 5 low warnings (cache directives on the static shell, static assets cacheable, a "suspicious comment" in bundled library code, "modern web application" notice, COEP header). COEP added and `robots.txt`/`sitemap.xml` now return 404 after the scan; not re-scanned.
+
+### NOT done (be clear-eyed)
+- **The ZAP run is passive and unauthenticated.** It did not log in, did not attack the API, and is not an active penetration test. An authenticated active scan and a human review are still needed before real customers.
+- The backup scripts were written but **not yet run end to end**; no scheduling, no off-site copy.
+- No monitoring or alerting, no log shipping, no WAF/DDoS protection, no certificate automation, no staging, no load test, no SBOM.
+- Image vulnerability scan: see the next note.
+- The unmerged SMS branch is not part of these images.
+
