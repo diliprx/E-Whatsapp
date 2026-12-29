@@ -88,3 +88,11 @@ Accepted. A discount lowers the order's goods total (`subtotal`) at checkout, an
 ## ADR-037: Loyalty points are earned on delivery, spent at checkout
 Accepted. Spending at checkout (and restoring on cancel/expiry) prevents the same points funding two open orders; earning only when goods are handed over avoids rewarding orders that are later cancelled. A database CHECK and a unique-per-order ledger index are the final guard, not application code alone.
 
+---
+
+## ADR-038: Dashboard is a same-origin SPA with cookie sessions, no token storage
+Accepted. The backend already issues an HttpOnly, SameSite=Strict session cookie and a double-submit CSRF cookie, so the SPA stores nothing and runs on the same origin as `/api` (Vite proxy in dev, Nginx in production). CORS stays off. Rejected: bearer tokens in localStorage (readable by any injected script) and a separate dashboard domain (breaks SameSite=Strict, needs CORS). The CSRF cookie is the only source of the token because the server rotates it after authentication changes.
+
+## ADR-039: UI gating is cosmetic; server refusals drive behaviour
+Accepted. Hiding buttons by permission improves usability, but the UI never infers authority: every action is sent and the server's answer is shown. A refused sensitive action triggers a fresh-MFA prompt and one retry, because the server's 403 for a stale MFA step-up is deliberately indistinguishable from a missing permission.
+

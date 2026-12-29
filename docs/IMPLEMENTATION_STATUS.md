@@ -273,3 +273,32 @@ Includes: discounted payment accepted at the discounted amount only; the ledger'
 - Customer-facing text is English only (other languages fall back) until native-reviewed translations exist.
 - Discount cost is not shown as its own report line: it is already netted out of sales; a "discounts given" report belongs with the dashboard.
 
+---
+
+## Phase 8 - Admin dashboard, first slice (2026-12-29)
+
+**Status: first slice implemented, tested and exercised in a real browser against the real backend.** The remaining pages are NOT done (see below). 34 dashboard tests green (`npm test`), plus a production build and `npm audit` (0 vulnerabilities at install time).
+
+### Delivered (`dashboard/`)
+- React 19 + TypeScript (strict) + Vite + Tailwind; Vitest + Testing Library. A small typed API client, no global state library.
+- **Sign-in flow:** password, forced password change, MFA enrolment (setup key + recovery codes shown once, Continue gated on acknowledgement), MFA verify with recovery-code fallback.
+- **Orders:** list (status filter, paging, 30 s refresh), detail (items, discount, GST, totals, delivery address), advance status, cancel with reason, refund-owed warning. Payment confirmation is deliberately NOT offered here.
+- **Payments:** tabs (awaiting / verified / rejected); verify with typed bank amount + reference, reject with reason; both use the MFA step-up retry. States that a customer reference/screenshot is not proof.
+- **Chat inbox:** conversations, thread, take over / hand back to bot, reply; messages rendered as plain text only.
+- **Catalogue:** search, price change (fresh MFA, explicit confirmation for >50% moves), "tax not set: cannot be sold" flag.
+- **Stock:** shopkeeper-style units, low-stock filter, adjustments with an idempotency key per dialog.
+- Menu entries and buttons follow the signed-in user's permissions (server remains the authority).
+- CI job `dashboard` (npm ci, typecheck, tests, build, npm audit --audit-level=high).
+
+### Verified against the real backend (isolated throwaway Postgres/Redis, WhatsApp unconfigured)
+Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recovery codes shown) -> Catalogue and Stock pages with seeded data -> large-price-change confirmation -> price change -> stock receipt. Orders, Payments and Inbox were opened and rendered their empty states with no console errors; **no real order, payment verification or chat thread was exercised in the browser** (only in component tests with a fake backend), and the stale-MFA step-up prompt was not triggered live (component-tested only). This found one real bug the fake-backend tests could not: the server clears the CSRF cookie after authentication changes and the client reused a stale cached token (fixed; regression test added).
+
+### NOT done / limitations
+- **Pages still to build (second slice):** finance (expenses, purchases, reconciliation, profit), coupons & loyalty, search misses/aliases, users & roles, delivery zones, customers, refunds, audit log viewer, reports, settings/compliance. 6 of 22+ pages exist.
+- Product create/edit (beyond price), category management, translations/aliases editor, order assignment to delivery staff and manual payment recording are not in the UI yet (APIs exist).
+- Browser checks were done by hand with one role (OWNER) on Chrome only. No automated end-to-end suite yet; no accessibility audit beyond labelled controls, focus handling in dialogs and keyboard operation.
+- MFA setup shows the key for manual entry; no QR code (avoids an extra dependency).
+- Reloading in the middle of sign-in returns to the login screen (a half-finished sign-in has no session to resume).
+- UI is English only; staff-facing translation not planned until requested.
+- Production serving (Nginx, CSP, HSTS) is Phase 10; the dashboard only works same-origin.
+

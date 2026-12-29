@@ -167,3 +167,17 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Marketing consent explicit, withdrawable, audited | `SUBSCRIBE` / `STOP`, audit log | `marketingConsentIsGivenOnlyByTheCustomer...` |
 | Promotions isolated from stock/money/chat | ArchUnit | `orders_depend_on_promotions_only_through_the_port`, `promotions_never_touch_stock_money_or_chat` |
 
+## Phase 8 additions (2026-12-29, first slice)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Private admin dashboard, no customer website | `dashboard/` SPA, staff sign-in only | `LoginPage.test.tsx`, manual browser run |
+| MFA enrolment/verify in UI | `LoginPage` | `LoginPage.test.tsx` (5), real-backend run |
+| CSRF correct across auth changes | `api/client.ts` cookie-only token | `never reuses an old token...` + real-backend bug found and fixed |
+| Payment verification separate, MFA-gated, not proof | `PaymentsPage`, `sensitive` retry | `PaymentsPage` tests (3) |
+| Staff UI cannot confirm unpaid orders | no confirm action on order screen | `does not let an unpaid order be confirmed...` |
+| Customer text cannot inject HTML | plain-text rendering | `renders customer messages as plain text...` |
+| Fat-finger price guard honoured | confirm checkbox on `LARGE_PRICE_CHANGE` | `asks for explicit confirmation...` + real-backend run |
+| Stock adjustments idempotent | key per dialog | `...one idempotency key per adjustment dialog` |
+| Role-appropriate menu | `Layout` permission filter | `shows only the sections a role may use` |
+
