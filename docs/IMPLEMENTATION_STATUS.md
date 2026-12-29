@@ -358,3 +358,14 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 - **Not done:** CSV/PDF export, GST return summary, supplier payments/credit, bank statement import, partial refunds UI, a date filter on expenses/purchases lists, product picker beyond the first 100 products.
 - **Not verified:** none of these pages has been clicked through in a real browser against a running backend yet.
 
+---
+
+## Phase 8f - Dashboard operations pages (2026-12-29)
+63 dashboard tests green, build OK, `npm audit` 0 vulnerabilities. Backend unchanged (the endpoints already existed and have backend tests).
+- **Coupons:** list with usage, create (code/type/min/cap/dates/limits/first-order; percent over 90 blocked before sending), stop/restart, per-coupon uses.
+- **Refunds:** by status; approve/reject (REFUND_APPROVE) and mark-paid with payout reference (PAYMENT_VERIFY). Request is on the order page, only for a cancelled paid order, and has NO amount field (the server uses the verified payment).
+- **Orders:** record a payment received (cash/UPI/bank, UTR format checked, amount must equal total; server re-checks), assign delivery person (active delivery staff only).
+- **My deliveries:** delivery staff see only their assigned orders, start/deliver/fail.
+- **Customers:** loyalty balance, history and signed adjustment with written reason.
+- **Not done:** coupon edit (stop and create a new one instead), partial refunds, delivery proof (photo/OTP), route planning, marketing sends (audience count only), customer order history screen, any browser walkthrough against a running stack.
+

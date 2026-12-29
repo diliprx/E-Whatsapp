@@ -43,3 +43,8 @@ export type Expense = { id: string; category: string; amount: number; paidVia: s
 export type Supplier = { id: string; name: string; contactName: string | null; phone: string | null; notes: string | null; active: boolean }
 export type Purchase = { id: string; type: string; supplierId: string | null; paidVia: string | null; invoiceNo: string | null; purchaseDate: string; total: number; voided: boolean; createdAt: string }
 export type Reconciliation = { id: string; account: string; asOf: string; statementBalance: number; ledgerBalance: number; difference: number; status: string; note: string | null; adjustmentPosted: boolean; createdAt: string }
+
+export type Coupon = { id: string; code: string; description: string | null; kind: 'PERCENT' | 'FLAT'; value: number; minOrder: number | null; maxDiscount: number | null; validFrom: string | null; validTo: string | null; totalLimit: number | null; perCustomerLimit: number; firstOrderOnly: boolean; active: boolean; reserved: number; confirmed: number; discountGiven: number }
+export type Redemption = { orderNo: string; amount: number; status: string; at: string }
+export type LoyaltyView = { customerId: string; balance: number; lifetimeEarned: number; recent: { type: string; points: number; balanceAfter: number; orderNo: string | null; reason: string | null; at: string }[] }
+export type Refund = { id: string; orderId: string; orderNo: string; amount: number; status: string; reason: string; requestedBy: string; decidedBy: string | null; selfApproved: boolean; payoutReference: string | null; createdAt: string }

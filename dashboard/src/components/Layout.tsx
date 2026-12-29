@@ -5,10 +5,13 @@ import { Button } from './ui'
 
 const NAV: { to: string; label: string; permission: string }[] = [
   { to: '/orders', label: 'Orders', permission: 'ORDER_VIEW' },
+  { to: '/deliveries', label: 'My deliveries', permission: 'DELIVERY_VIEW_ASSIGNED' },
   { to: '/payments', label: 'Payments', permission: 'PAYMENT_VIEW' },
   { to: '/inbox', label: 'Chat inbox', permission: 'CUSTOMER_SUPPORT_HANDLE' },
   { to: '/catalogue', label: 'Catalogue', permission: 'PRODUCT_VIEW' },
   { to: '/stock', label: 'Stock', permission: 'INVENTORY_VIEW' },
+  { to: '/refunds', label: 'Refunds', permission: 'PAYMENT_VIEW' },
+  { to: '/coupons', label: 'Coupons', permission: 'COUPON_MANAGE' },
   { to: '/finance', label: 'Finance', permission: 'FINANCE_VIEW' },
   { to: '/expenses', label: 'Expenses', permission: 'FINANCE_VIEW' },
   { to: '/purchases', label: 'Purchases', permission: 'SUPPLIER_MANAGE' },

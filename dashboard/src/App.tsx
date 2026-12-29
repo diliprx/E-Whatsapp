@@ -16,6 +16,9 @@ import { FinancePage } from './pages/FinancePage'
 import { ExpensesPage } from './pages/ExpensesPage'
 import { PurchasesPage } from './pages/PurchasesPage'
 import { ReconciliationPage } from './pages/ReconciliationPage'
+import { CouponsPage } from './pages/CouponsPage'
+import { RefundsPage } from './pages/RefundsPage'
+import { DeliveriesPage } from './pages/DeliveriesPage'
 
 function Gate() {
   const { auth } = useAuth()
@@ -39,6 +42,9 @@ function Gate() {
         <Route path="expenses" element={<ExpensesPage />} />
         <Route path="purchases" element={<PurchasesPage />} />
         <Route path="reconciliation" element={<ReconciliationPage />} />
+        <Route path="coupons" element={<CouponsPage />} />
+        <Route path="refunds" element={<RefundsPage />} />
+        <Route path="deliveries" element={<DeliveriesPage />} />
         <Route path="*" element={<p className="text-sm text-slate-500">Page not found.</p>} />
       </Route>
     </Routes>
