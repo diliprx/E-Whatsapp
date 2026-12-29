@@ -27,3 +27,9 @@ export type Product = {
   costPrice: number | null; taxClass: string | null; gstRate: number | null; hsnCode: string | null; active: boolean; priceUpdatedAt: string | null; taxConfigured: boolean
 }
 export type StockRow = { product_id: string; sku: string; name: string; unit_type: string; active: boolean; on_hand: number; reserved: number; available: number; reorder_threshold: number; low_stock: boolean }
+
+export type StaffUser = { id: string; email: string; displayName: string; status: string; roles: string[] }
+export type AuditRow = { seq: number; occurred_at: string; actor_label: string | null; action: string; entity_type: string | null; entity_id: string | null; details: string | null; request_id: string | null }
+export type SecurityEventRow = { id: string; occurred_at: string; event_type: string; severity: string; ip: string | null; details: string | null; request_id: string | null }
+export type CustomerRow = { id: string; maskedPhone: string; language: string; marketingConsent: boolean; status: string }
+export type DeliveryZone = { id: string; name: string; pincodes: string[]; fee: number; minOrder: number | null; freeAbove: number | null; active: boolean }

@@ -9,6 +9,10 @@ const NAV: { to: string; label: string; permission: string }[] = [
   { to: '/inbox', label: 'Chat inbox', permission: 'CUSTOMER_SUPPORT_HANDLE' },
   { to: '/catalogue', label: 'Catalogue', permission: 'PRODUCT_VIEW' },
   { to: '/stock', label: 'Stock', permission: 'INVENTORY_VIEW' },
+  { to: '/customers', label: 'Customers', permission: 'CUSTOMER_VIEW' },
+  { to: '/delivery-zones', label: 'Delivery zones', permission: 'ORDER_VIEW' },
+  { to: '/users', label: 'Staff', permission: 'USER_VIEW' },
+  { to: '/audit', label: 'Audit', permission: 'AUDIT_VIEW' },
 ]
 
 export function Layout() {

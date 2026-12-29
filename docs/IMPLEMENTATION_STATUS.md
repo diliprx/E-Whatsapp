@@ -337,3 +337,15 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 
 **Limitations:** the setup screen shows the key for manual entry (no QR code); a staff member without a smartphone app cannot sign in; the owner losing both phone and recovery codes needs a database-level reset (runbook in Phase 10).
 
+---
+
+## Phase 8e - Dashboard admin pages: Staff, Audit, Customers, Delivery zones (2026-12-29)
+
+**Status: built and unit/component tested (43 dashboard tests, build OK, `npm audit` 0 vulnerabilities). Backend unchanged: these pages use APIs that already existed and are already covered by backend tests. Not yet clicked through in a real browser against a running stack.**
+
+- **Staff:** list, add (name, email, temporary password >= 12, role checkboxes), change roles, reset password, reset authenticator, disable/enable. No actions on your own row. Needs `USER_MANAGE`; the server still demands a fresh authenticator code and the dashboard prompts for it (step-up).
+- **Audit and security:** read-only tables, newest first, "load older" paging; each tab shows only if the person holds that permission.
+- **Customers:** server-masked phones, marketing-consent badge, search by full number.
+- **Delivery zones:** list/add/edit pincode zones (6-digit validation, fee, minimum order, free-above, on/off).
+- **Not done:** staff phone numbers (only exist on the unmerged SMS branch), audit filters and export, customer detail/orders history, erasure requests (Phase 9), distance-pricing settings editor (still env-only).
+

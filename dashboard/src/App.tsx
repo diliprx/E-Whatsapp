@@ -8,6 +8,10 @@ import { OrderDetailPage } from './pages/OrderDetailPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { PaymentsPage } from './pages/PaymentsPage'
 import { StockPage } from './pages/StockPage'
+import { UsersPage } from './pages/UsersPage'
+import { AuditPage } from './pages/AuditPage'
+import { CustomersPage } from './pages/CustomersPage'
+import { DeliveryZonesPage } from './pages/DeliveryZonesPage'
 
 function Gate() {
   const { auth } = useAuth()
@@ -23,6 +27,10 @@ function Gate() {
         <Route path="inbox" element={<InboxPage />} />
         <Route path="catalogue" element={<CataloguePage />} />
         <Route path="stock" element={<StockPage />} />
+        <Route path="customers" element={<CustomersPage />} />
+        <Route path="delivery-zones" element={<DeliveryZonesPage />} />
+        <Route path="users" element={<UsersPage />} />
+        <Route path="audit" element={<AuditPage />} />
         <Route path="*" element={<p className="text-sm text-slate-500">Page not found.</p>} />
       </Route>
     </Routes>
