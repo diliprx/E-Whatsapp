@@ -1,0 +1,132 @@
+# Implementation Status
+
+Last updated: 2026-12-29 (end of Phase 1)
+
+## Phase 1 — Backend foundation: **complete; all Phase 1 exit criteria pass** (limits listed below)
+
+### Exit criteria and evidence
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| `mvn verify` green | PASS | `./mvnw clean verify`: 22 unit/architecture + 58 integration = **80 tests, 0 failures**, BUILD SUCCESS (2026-12-29) |
+| RBAC matrix test | PASS | `RbacMatrixIT` (7 roles x 5 endpoints, step-up, denial logging) |
+| No secrets in repo | PASS | gitleaks on staged content: *no leaks*; `.env` gitignored and untracked; Trivy filesystem scan: 0 HIGH/CRITICAL dependency vulnerabilities |
+| App roles without BYPASSRLS; transaction-scoped store context | PASS | `MigrationIT`, `TenantIsolationIT` |
+| MFA required for OWNER and FINANCE | PASS | `AuthFlowIT`; `MigrationIT` (`roles.mfa_required` = OWNER, FINANCE_STAFF) |
+| Actuator / management protected | PASS | `EdgeSecurityIT` (only liveness and readiness are public, no details) |
+| Runs on the real compose stack | PASS | App started with `.env` + `dev` profile against compose PostgreSQL/Redis: readiness UP in ~8 s, migrations 001–006 all successful, anonymous `/actuator/env` gave 401, login without CSRF gave 403 |
+
+### Implemented
+* Git repository (`main`, **nothing committed yet**, files staged) with a secure `.gitignore`; Maven Wrapper (Maven 3.9.16, SHA-256 pinned); build enforces Java 21.
+* `docker-compose.yml`: `pgvector/pgvector:pg17` + `redis:7.4-alpine`, loopback-only ports, password-protected Redis, role-bootstrap script, random dev secrets from `scripts/init-dev-env.ps1`.
+* Spring Boot 4.2.1 modular monolith: `common`, `config`, `store`, `security`, `audit`, `identity`; ArchUnit rules also bind future modules.
+* Flyway V001–V006: tenant helper functions; identity, RBAC, MFA, session and login-attempt tables; tamper-evident `audit_logs` (hash chain computed by a trigger); `security_events`; forced RLS plus explicit least-privilege grants; role/permission seed; store seed.
+* Authentication: Argon2id; DB-backed opaque sessions; CSRF; TOTP MFA (secrets AES-GCM encrypted) with recovery codes; forced password change; throttling/lockout; per-IP Redis rate limit; session rotation; idle and absolute expiry; MFA step-up guard.
+* Error handling (RFC 9457), security headers, closed CORS by default, request-id correlation.
+
+### APIs (all under `/api/v1`)
+`GET auth/csrf` · `POST auth/login` · `POST auth/mfa/enroll/start|confirm` · `POST auth/mfa/verify` (also used for step-up) · `POST auth/password` · `POST auth/logout` · `GET auth/me` ·
+`GET|POST admin/users` · `PUT admin/users/{id}/roles` · `POST admin/users/{id}/disable|enable|reset-mfa|reset-password` · `GET admin/audit-logs` · `GET admin/security-events` ·
+`GET /actuator/health/liveness|readiness` (public); every other actuator endpoint needs `ACTUATOR_VIEW`.
+
+### Files
+Root: `.gitignore .gitattributes .env.example docker-compose.yml README.md SECURITY.md .github/workflows/ci.yml scripts/init-dev-env.ps1 infrastructure/docker/postgres/initdb/01-roles.sh`; `backend/` (pom, wrapper, `src/main`, `src/test`). Docs updated: ADR-002 and ADR-010 revised, ADR-015–020 added, `SECURITY_REVIEW.md`, `REQUIREMENTS_TRACEABILITY.md`, this file.
+
+### Deviations from the brief (deliberate, documented)
+* Spring Boot **4.2.1** rather than 3.x (ADR-002). Sessions are DB-backed rather than Redis-backed (ADR-010). OpenAPI serves JSON only (no Swagger UI) and only under the `dev` profile.
+* MFA is enforced for roles flagged `mfa_required`: OWNER and FINANCE_STAFF, as requested. MANAGER is not MFA-required; a new migration can change that.
+* **"Payment verification separately authorised and audited":** the permission matrix (`PAYMENT_VERIFY` only for OWNER and FINANCE_STAFF), the MFA step-up guard and the audit infrastructure are done and tested. The payment verification feature and its payment-specific audit entries are Phase 4, so this requirement is only partly delivered.
+* **"No AI authority over prices, inventory or payments":** no AI code exists yet. ArchUnit rules are in place for when it does.
+
+### Not done or unverified (honest list)
+* CI workflow has never run (no remote). No SBOM, SAST, DAST, container-image scan, Dockerfile, Nginx/TLS, backups, monitoring or load test.
+* React dashboard not started.
+* Residual risks 1–10 in `docs/SECURITY_REVIEW.md` are open; four findings (F-01 to F-04) were found and fixed during this phase.
+* Nothing deployed; no WhatsApp or payment accounts connected; no real data used.
+
+### Local environment notes
+* `mvnw` needs `JAVA_HOME` pointing at JDK 21 (the enforcer rejects other JDKs). The JVM is pinned to UTC because the Windows legacy zone id `Asia/Calcutta` is rejected by PostgreSQL.
+* The dev compose stack started in this session is still running; it holds only the seeded store and reference data (no users).
+
+### External setup required next
+None for Phase 2. Phase 5 needs the Meta items in `docs/operations/EXTERNAL_PREREQUISITES.md`.
+
+### Next phase
+**Phase 2 — Catalogue and inventory:** products, five-language translations and aliases, price history, inventory movement ledger, reservations with expiry, and oversell concurrency tests.
+
+## Phase 0 — Repository and requirements audit: documents complete
+
+Architecture, database design, threat model, compliance register, traceability matrix, ADRs and external prerequisites were written on 2026-12-29. Two date claims from the brief (DPDP main obligations about 13 May 2027; E-Commerce Amendment Rules 2026 effective 1 Jan 2027) were cross-checked against secondary sources only, so confirm them in the e-Gazette. No compliance row is evidenced yet.
+
+## Roadmap
+
+| Phase | Scope | Exit criteria | Status |
+|---|---|---|---|
+| 1 | Foundation: Boot skeleton, identity/security/audit schema, Argon2id + MFA + RBAC, store context, error handling, Actuator lockdown, Testcontainers ITs, CI skeleton | `mvn verify` green, RBAC matrix test, no secrets in repo | **Done** |
+| 2 | Catalogue, translations, aliases, price history, inventory, movements, reservations | Oversell concurrency test passes | Next |
+| 3 | Customers, carts, pricing engine, checkout snapshot, order state machine, fulfilment | Golden pricing tests | – |
+| 4 | Payments (manual), reconciliation, expenses, purchases, ledger, COGS, reports | Ledger balances; no unverified to PAID | – |
+| 5 | WhatsApp gateway, webhook, conversation engine, templates, handover | Signature/replay tests; Meta sandbox evidence | – |
+| 6 | pgvector, hybrid search, AI pipeline, injection tests | Fallback works with AI off | – |
+| 7 | Coupons, loyalty, consent-aware campaigns | Race tests | – |
+| 8 | React dashboard (22 pages) | UI + accessibility tests | – |
+| 9 | Security and compliance review, ZAP, legal checklist | No open critical/high | – |
+| 10 | Production images, TLS, monitoring, backups + restore drill, load test, pilot | Targets from section 17 measured | – |
+
+---
+
+## Phase 2 - Catalogue and inventory (2026-12-29)
+
+**Status: implemented; exit criterion (oversell concurrency test) PASSES. 110/110 tests green (`./mvnw clean verify`: 28 unit/arch + 82 IT).**
+
+### Decision: MANAGER now requires MFA
+MANAGER changes prices, stock and orders, so `V007` sets `roles.mfa_required = true` for MANAGER (OWNER, FINANCE_STAFF, MANAGER). MANAGER still has no finance, payment-verify, refund, user-admin, audit or actuator access. Tests updated (`MigrationIT`, `RbacMatrixIT`, `TenantIsolationIT`).
+
+### Delivered
+- **Migrations:** V007 (MANAGER MFA), V008 (categories, products, product_translations, product_aliases, product_price_history), V009 (suppliers, inventory, inventory_movements, stock_reservations, reservation_guard trigger). All have `store_id`, FORCE RLS and explicit grants; price history and movements are append-only (trigger + INSERT/SELECT-only grants).
+- **Units:** `Unit`/`UnitType`/`Quantity` - exact BigDecimal conversion to base units (g/ml/piece), no silent rounding, dimension mismatch refused.
+- **Catalogue APIs** (`/api/v1/admin/catalogue`): categories, products, price update, daily price sheet (all-or-nothing, >50% change needs `confirmLargeChange`), price history, 5-language translations (+ human-review flag), aliases (NFKC-normalised, Tanglish/regional), literal-wildcard search. Price changes need `PRICE_UPDATE` + fresh MFA, write history and audit in one transaction. Cost price is hidden from roles without `PRODUCT_MANAGE`/`FINANCE_VIEW`. GST: TAXABLE needs a rate, EXEMPT/UNCONFIGURED must not have one.
+- **Inventory APIs** (`/api/v1/admin/inventory`): stock list with low-stock flag, adjust (OPENING/RECEIPT/RETURN/SPOILAGE/ADJUSTMENT_UP/DOWN with mandatory reason + optional idempotency key), reorder threshold, movement ledger. Reserved stock can never be removed.
+- **Reservations** (`ReservationService`, internal API for Phase 3): idempotent reserve, release, commit (exactly once), expiry sweep (`FOR UPDATE SKIP LOCKED`, per-store via `TenantScheduler`, 30 s job, disabled in tests).
+- **Suppliers:** CRUD with AES-GCM-encrypted phone (AAD `supplier:<id>`).
+
+### Tests added (+30)
+`QuantityTest` 6, `CatalogueIT` 11, `InventoryIT` 13 - including 2 buyers/last unit (exactly 1 wins), 40 threads x 500 g on 10 kg (exactly 20 win, reserved == on_hand), concurrent spoilage vs reservation (exactly the 4 free units removable), commit-vs-expiry race x10, idempotent reserve, DB-level CHECK/immutability, tenant isolation.
+
+### Honest gaps (not done, not claimed)
+- No **supplier_purchases / purchase items** or separate `stock_adjustments` / `spoilage_records` tables: receipts, adjustments and spoilage are movement types in the ledger. Purchase-cost capture (for COGS) is deferred to Phase 5 (finance).
+- No HSN/GST **calculation** yet (fields only); tax classification per SKU needs the CA sign-off in COMPLIANCE_REGISTER.
+- No product images/upload, no embeddings/vector search (Phase 6), no CSV import.
+- No dashboard UI (Phase 9). Movement keyset paging uses `before` timestamp only.
+- Low-stock alerts are a query flag, not notifications.
+- Reservation expiry job tested by calling the service directly, not by the scheduler thread.
+
+### Test-found issues fixed during the phase
+- Jackson 3 rejects a missing primitive `boolean` in request records -> use `Boolean` (affects any new DTO).
+- Java text block stripped the space before `FROM` -> broken SQL (caught by IT).
+- A test leaked a session-level `app.store_id` onto a pooled connection; the Phase 1 isolation tests caught it. Test-side tenant reads now go through `TestDb`.
+
+---
+
+## Phase 3 - Customers, carts, pricing, checkout, orders, fulfilment (2026-12-29)
+
+**Status: implemented; exit criterion (golden pricing tests) PASSES. 136/136 tests green (`./mvnw clean verify`: 36 unit/arch + 100 IT).**
+
+### Delivered
+- **V010:** store_counters (gapless order numbers), customers (phone HMAC + AES-GCM phone/name), customer_addresses (encrypted), delivery_zones, carts/cart_items (no prices), orders, order_items (immutable snapshot), order_status_history (append-only). FORCE RLS + explicit grants. `orders_guard` trigger freezes money/identity columns and terminal states; CHECKs enforce `total = subtotal + delivery_fee`.
+- **PricingEngine** (pure): line = unit_price x base_qty / price_unit_qty, HALF_UP once per line; prices are GST-inclusive (tax is informational, never added); subtotal = sum of rounded lines; delivery fee/minimum/free-above from the server-side zone. Products with `UNCONFIGURED` tax cannot be sold.
+- **CartService / OrderService.checkout:** server-side price snapshot, idempotent (8-100 char key, cannot be borrowed by another customer), reserves stock per line (all-or-nothing, rolls back order number too), consumes cart. 30-minute payment window (`app.commerce.payment-window-minutes`).
+- **State machine** (`OrderStatus`): PENDING_PAYMENT -> CONFIRMED (system only via `confirmPayment`, for Phase 4) -> PREPARING -> READY -> OUT_FOR_DELIVERY/COMPLETED -> DELIVERED; DELIVERY_FAILED; CANCELLED; EXPIRED. Every transition is a compare-and-set; stock side effects happen once. Cancel of an unpaid order releases stock; cancel of a paid order restocks and sets `refund_required`.
+- **Fulfilment APIs** (`/api/v1/admin`): orders list/detail/status/cancel/assign; `deliveries/mine`, `deliveries/{id}`, `deliveries/{id}/status` (delivery staff see and update only orders assigned to them; others get 404); delivery-zone CRUD (`PRICE_UPDATE` + MFA); customers list (masked phone, exact-number search only).
+- **OrderExpiryJob** (30 s, per store) expires unpaid orders and frees stock.
+
+### Tests added (+26)
+`PricingEngineTest` 8 golden cases (hand-computed), `OrderFlowIT` 18: snapshot immune to later price change, idempotency, all-or-nothing stock failure and gapless numbering, 10 concurrent buyers for 3 units (exactly 3 win), confirm-vs-cancel race x8 (exactly one winner, stock consistent), expiry, late payment refused, delivery zone/fee/minimum/free threshold, address ownership, full delivery lifecycle with role boundaries, DB tamper refusal, PII encrypted at rest and masked.
+
+### Honest gaps
+- **No customer-facing channel yet.** Cart/checkout/customer services are internal Java APIs; the WhatsApp flow that calls them is Phase 5. No public HTTP endpoint accepts customer input in this phase.
+- **Payment is not implemented.** `confirmPayment` exists and is tested, but only Phase 4 may call it after staff verification; nothing in Phase 3 lets anyone mark an order paid over HTTP. A payment arriving for an order that was cancelled/expired meanwhile is a Phase 4 reconciliation case.
+- Coupons, loyalty and wallet: not started (later phase). No refund workflow (flag only). No invoices/GST invoice numbering. No delivery OTP, no slot booking, no proof-of-delivery, no live tracking.
+- Customer erasure/export (DPDP rights) not yet built; PII is encrypted and minimised but there is no deletion workflow.
+- GST-inclusive pricing is an assumption pending accountant sign-off. Tax-unconfigured products are blocked from sale until classified.
+- Order-number counter serialises concurrent checkouts per store (acceptable for one shop; revisit for multi-shop scale).

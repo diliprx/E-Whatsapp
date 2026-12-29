@@ -1,0 +1,11 @@
+# Local development only. Never activate in production.
+app:
+  security:
+    cookie-secure: false      # browsers still accept Secure cookies on localhost, but plain-HTTP tools may not
+  cors:
+    allowed-origins: ["http://localhost:5173"]
+  openapi:
+    enabled: true
+logging:
+  level:
+    com.freshmart: DEBUG

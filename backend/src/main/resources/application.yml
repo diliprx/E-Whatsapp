@@ -1,0 +1,96 @@
+spring:
+  application:
+    name: freshmart
+  config:
+    import: "optional:file:../.env[.properties]"   # local dev only; ignored when absent (prod uses real env vars)
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${POSTGRES_DB:freshmart}
+    username: freshmart_app            # runtime role: DML only, NOBYPASSRLS, not an owner
+    password: ${DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 5000
+      max-lifetime: 1500000
+  flyway:
+    url: ${spring.datasource.url}
+    user: freshmart_migrator           # schema owner; used ONLY by Flyway
+    password: ${DB_MIGRATOR_PASSWORD}
+    placeholders:
+      default_store_slug: ${STORE_SLUG:freshmart}
+      default_store_name: ${STORE_NAME:FreshMart}
+  jpa:
+    open-in-view: false                # no lazy loading outside a store-scoped transaction
+    hibernate:
+      ddl-auto: none                   # schema is owned by Flyway; verified by MigrationIT
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 500ms
+  jackson:
+    default-property-inclusion: non_null
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8080
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+  max-http-request-header-size: 16KB
+  tomcat:
+    max-http-form-post-size: 64KB
+    max-swallow-size: 64KB
+  servlet:
+    session:
+      tracking-modes: cookie
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics        # nothing else is exposed; all but health probes need ACTUATOR_VIEW
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: false
+
+springdoc:
+  api-docs:
+    enabled: ${app.openapi.enabled:false}
+  swagger-ui:
+    enabled: false                          # UI intentionally not shipped (strict CSP); JSON only, dev only
+
+app:
+  store:
+    slug: ${STORE_SLUG:freshmart}
+  security:
+    encryption-key: ${APP_ENCRYPTION_KEY}
+    hmac-key: ${APP_HMAC_KEY}
+    cookie-secure: true
+    session-idle-timeout: 30m
+    session-absolute-timeout: 12h
+    login-max-failures: 5
+    login-failure-window: 15m
+    ip-requests-per-minute: 30
+    mfa-recent-window: 10m
+    mfa-issuer: FreshMart
+  cors:
+    allowed-origins: []
+  bootstrap:
+    owner-email: ${BOOTSTRAP_OWNER_EMAIL:}
+    owner-password: ${BOOTSTRAP_OWNER_PASSWORD:}
+  openapi:
+    enabled: false

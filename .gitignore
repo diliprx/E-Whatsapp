@@ -1,0 +1,57 @@
+# --- Secrets & local config (NEVER commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.pfx
+secrets/
+*.secret
+credentials*.json
+service-account*.json
+application-local.yml
+application-local.properties
+application-secrets*.yml
+
+# --- Build output ---
+target/
+build/
+dist/
+node_modules/
+*.class
+*.log
+logs/
+*.hprof
+
+# --- IDE / OS ---
+.idea/
+*.iml
+.vscode/
+.eclipse/
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Data & backups (never real data in git) ---
+*.sql.gz
+*.dump
+*.bak
+backups/
+data/
+pgdata/
+uploads/
+*.csv
+!backend/src/test/resources/**/*.csv
+
+# --- Claude Code local settings ---
+.claude/settings.local.json
+
+# Kept off the public branch (internal risk register); see branch private-docs locally
+docs/SECURITY_REVIEW.md
+docs/COMPLIANCE_REGISTER.md

@@ -1,0 +1,46 @@
+package com.freshmart.support;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.boot.test.context.TestConfiguration;
+
+import java.time.Clock;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(IntegrationTest.ClockConfig.class)
+public abstract class IntegrationTest {
+
+    @TestConfiguration
+    static class ClockConfig {
+        @Bean @Primary MutableClock testClock() { return new MutableClock(); }
+    }
+
+    @DynamicPropertySource
+    static void infra(DynamicPropertyRegistry r) {
+        TestInfra.ensureStarted();
+        r.add("spring.datasource.url", TestInfra.POSTGRES::getJdbcUrl);
+        r.add("spring.datasource.password", () -> TestInfra.APP_PW);
+        r.add("spring.flyway.url", TestInfra.POSTGRES::getJdbcUrl);
+        r.add("spring.flyway.password", () -> TestInfra.MIGRATOR_PW);
+        r.add("spring.data.redis.host", TestInfra.REDIS::getHost);
+        r.add("spring.data.redis.port", () -> TestInfra.REDIS.getMappedPort(6379));
+        r.add("spring.data.redis.password", () -> TestInfra.REDIS_PW);
+        r.add("app.security.encryption-key", () -> TestInfra.ENC_KEY);
+        r.add("app.security.hmac-key", () -> TestInfra.HMAC_KEY);
+    }
+
+    @Autowired protected MockMvc mvc;
+    @Autowired protected MutableClock clock;
+
+    @BeforeEach
+    void resetClock() { clock.reset(); }
+}

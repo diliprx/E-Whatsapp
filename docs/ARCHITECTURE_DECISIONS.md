@@ -1,0 +1,40 @@
+# Architecture Decision Records
+
+| ID | Decision | Rationale | Consequence / revisit trigger |
+|---|---|---|---|
+| ADR-001 | Modular monolith, one deployable | Single shop, small team; avoids distributed-systems cost | Enforce boundaries with ArchUnit; split only on measured need |
+| ADR-002 | JDK 21 LTS + **Spring Boot 4.2.1** (Hibernate 7, Spring Security 7, Jackson 3, Flyway starter) | Boot 3.5 left OSS support mid-2026; 4.2.1 is the current GA on Maven Central (verified 2026-12-29). Enforcer fails builds not on Java 21 | **Updated in Phase 1** (was "3.5.x or latest"). Re-evaluate JDK 25 LTS later |
+| ADR-003 | PostgreSQL is sole source of truth; Redis non-authoritative | Prompt §4 | Redis outage must degrade to DB reads |
+| ADR-004 | Shared schema multi-tenancy + `store_id` + RLS | Cheapest path to future multi-shop without a rewrite | Re-evaluate schema-per-tenant only at large scale |
+| ADR-005 | Money as NUMERIC(14,2)/BigDecimal HALF_UP; qty in base units NUMERIC(14,3) | Financial correctness | CA to confirm GST rounding convention (per line vs per invoice) |
+| ADR-006 | Append-only ledger/audit enforced by triggers + grants + hash chain | Tamper resistance | Off-box shipping of audit head hash daily |
+| ADR-007 | Manual payment verification; `PaymentProvider` port | No verified bank/UPI API; screenshots are not proof | Gateway adapter later; webhook-verified |
+| ADR-008 | pgvector behind `VectorSearchService` | Prompt §7; avoid extra infra | Migrate only if p95 search > 1 s at agreed load |
+| ADR-009 | LLM is advisory; deterministic resolver + backend validation | Prevents price/stock/payment manipulation | LLM provider swappable; no tools with side effects |
+| ADR-010 | Admin auth: opaque server-side sessions (HttpOnly/Secure/SameSite=Strict cookie) + CSRF + TOTP MFA (+ recovery codes) | Revocation + XSS resilience over JWT. **Implemented in Phase 1 with the DB (`admin_sessions`) as the authoritative store, not Redis**: only SHA-256 of the token is stored, cookie = `<storeId>.<256-bit secret>` so tenant context is bound before lookup | WebAuthn deferred. Redis may cache later; never authoritative |
+| ADR-011 | Argon2id via Spring Security `Argon2PasswordEncoder` (BouncyCastle) | Spec requirement | Tune memory/iterations on prod hardware |
+| ADR-012 | Field-level AES-GCM envelope encryption; HMAC blind index for phone | PII minimisation, searchable without plaintext | KEK from env now; KMS when cloud account exists |
+| ADR-013 | WhatsApp provider behind `MessagingGateway` port; Meta Cloud API only | Keeps domain clean | – |
+| ADR-014 | Docker-only for Postgres/Redis in dev | No host installs | Requires Docker Desktop |
+| ADR-015 | `stores` table is not RLS-protected (SELECT-only for app) | Tenant must be resolvable before a context exists (login); holds no sensitive data | Revisit for multi-shop onboarding |
+| ADR-016 | Store context bound per transaction by a custom `JpaTransactionManager` (`set_config(..., true)`) | Cannot be forgotten by developers; no leakage across pooled connections; fail-closed when unset | ArchUnit restricts who may set the context (identity/store only) |
+| ADR-017 | Hash chain computed by DB trigger; app has INSERT/SELECT only on `audit_logs`/`security_events` | App cannot forge/alter history | DB owner/superuser can still disable triggers: anchor the chain head off-box in Phase 10 |
+| ADR-018 | Account lockout = sliding failure window on `login_attempts` (5 failures/15 min per email hash) + per-IP Redis limit | Works for unknown accounts, no enumeration, auto-recovers | Attacker can delay a victim's login for 15 min (accepted; IP limit + MFA mitigate) |
+| ADR-019 | Role->permission matrix lives in a migration (V005), MFA requirement in `roles.mfa_required` | Authorization changes are reviewed and versioned; app cannot self-grant | Add new permissions via new migrations |
+| ADR-020 | Flyway uses the migrator role from the same app process in dev/test | Simplicity for Phase 1 | **Production should run migrations as a separate step so the runtime process never holds migrator credentials** (Phase 10) |
+
+---
+
+## ADR-021: MANAGER requires MFA (Phase 2)
+Accepted. MANAGER can change prices and stock, so it joins OWNER and FINANCE_STAFF as an MFA-required role (V007). Staff roles without price/payment authority remain optional-MFA.
+
+## ADR-022: Stock as base-unit ledger with conditional-update concurrency control
+Accepted. Quantities are NUMERIC(14,3) in g/ml/piece. `inventory` holds on_hand/reserved; every change is a single conditional UPDATE (the WHERE clause is the invariant) plus an immutable `inventory_movements` row. CHECK constraints are a second line of defence. Reservations are rows with an expiry, resolved exactly once; a sweeper uses `FOR UPDATE SKIP LOCKED`. Rejected: application-level locks (do not survive multiple instances) and optimistic version retries (more complexity for the same guarantee).
+
+---
+
+## ADR-023: Order totals are computed once at checkout and frozen
+Accepted. `PricingEngine` is pure and deterministic (HALF_UP per line, GST-inclusive shelf prices). The result is stored in immutable `order_items` and guarded `orders` columns. Later price changes never affect existing orders; refunds/corrections use compensating records (Phase 4).
+
+## ADR-024: Payment confirmation is a system transition
+Accepted. `PENDING_PAYMENT -> CONFIRMED` is exposed only as `OrderService.confirmPayment`, to be invoked by the Phase 4 payment-verification service after an authorised, MFA-stepped-up, audited staff action. No staff status endpoint can set it. Confirmation commits the reservations in the same transaction, so an expired reservation blocks confirmation instead of overselling.

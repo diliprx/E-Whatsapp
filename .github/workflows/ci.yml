@@ -1,0 +1,25 @@
+# CI skeleton. NOTE: written in Phase 1 but NOT yet executed on GitHub (no remote exists). Verify on first push.
+name: ci
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - name: Build, unit + integration tests (Testcontainers needs the runner's Docker)
+        working-directory: backend
+        run: ./mvnw -B verify
+  secrets-and-deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+      - name: Trivy (dependencies, secrets, IaC misconfig)
+        uses: aquasecurity/trivy-action@0.28.0
+        with: { scan-type: fs, scan-ref: ., severity: 'HIGH,CRITICAL', exit-code: '1', scanners: 'vuln,secret,misconfig' }
