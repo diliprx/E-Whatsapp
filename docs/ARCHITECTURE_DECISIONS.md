@@ -104,3 +104,8 @@ Accepted. Buttons and list rows carry only an id (`p:<product>`, `q:<product>:<i
 ## ADR-041: Delivery distance is measured by the server from a pin; the fee is recomputed at checkout
 Accepted. The chat only stores the customer's coordinates. `DeliveryPolicy` (free km, per started km, radius, all configuration) turns them into a fee, and `OrderService.checkout` recomputes it from the stored pin so that an earlier quote can never be replayed at a different price. Straight-line distance is used (no external routing service, no extra data sharing); the shop accepts the small under-charge on winding routes for the trial.
 
+---
+
+## ADR-042: SMS one-time code replaces the authenticator app as the staff second factor (when enabled)
+Accepted at the owner's request (staff-only dashboard, lower setup burden, no authenticator app). Password stays the first factor; SMS alone never signs anyone in. SMS is a single method while enabled: no authenticator or recovery-code fallback, so a stolen password plus a second weaker channel cannot be combined. The code is generated locally and sent through MSG91's Send OTP with our own value, so verification never depends on the provider's state and only a keyed hash is stored. The provider sits behind the `SmsSender` port with one real adapter and a fake for tests. Cost and abuse are bounded by a resend cooldown, per-user hourly and per-shop daily caps. Trade-offs accepted: SIM-swap exposure, and an outage at the provider blocks sign-in.
+

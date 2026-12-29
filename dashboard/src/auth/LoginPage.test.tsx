@@ -32,7 +32,7 @@ describe('sign-in', () => {
   })
 
   it('asks for the authenticator code when MFA is required, and accepts a recovery code instead', async () => {
-    const b = fakeBackend({ 'GET /api/v1/auth/me': { status: 401 }, 'POST /api/v1/auth/login': { body: { state: 'PENDING_MFA_VERIFY' } }, 'POST /api/v1/auth/mfa/verify': { body: { state: 'ACTIVE' } } })
+    const b = fakeBackend({ 'GET /api/v1/auth/me': { status: 401 }, 'POST /api/v1/auth/login': { body: { state: 'PENDING_MFA_VERIFY' } }, 'POST /api/v1/auth/otp/send': problem(409, 'SMS_NOT_ENABLED', 'SMS codes are not enabled'), 'POST /api/v1/auth/mfa/verify': { body: { state: 'ACTIVE' } } })
     open()
     await userEvent.type(await screen.findByLabelText('Email'), 'a@b.test')
     await userEvent.type(screen.getByLabelText('Password'), 'pw')
@@ -44,6 +44,42 @@ describe('sign-in', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Verify' }))
     expect(await screen.findByText('welcome Staff')).toBeInTheDocument()
     expect(b.calls.length).toBeGreaterThan(0)
+  })
+
+  it('sends an SMS code, shows only a masked phone, and signs in with it', async () => {
+    fakeBackend({ 'GET /api/v1/auth/me': { status: 401 }, 'POST /api/v1/auth/login': { body: { state: 'PENDING_MFA_VERIFY' } },
+      'POST /api/v1/auth/otp/send': { body: { method: 'SMS', phoneHint: '+91 \u2022\u2022\u2022\u2022\u2022 51959', resendInSeconds: 30 } } })
+    open()
+    await userEvent.type(await screen.findByLabelText('Email'), 'a@b.test')
+    await userEvent.type(screen.getByLabelText('Password'), 'pw')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText(/sent a 6-digit code by SMS to \+91 .* 51959/)).toBeInTheDocument()
+    expect(screen.queryByText('Use a recovery code')).not.toBeInTheDocument()          // recovery codes do not apply to SMS sign-in
+    expect(screen.getByRole('button', { name: /Resend code in \d+s/ })).toBeDisabled()   // cooldown: no tapping to spend money
+    await userEvent.type(screen.getByLabelText('6-digit code'), '042917')
+    fakeBackend({ 'GET /api/v1/auth/me': { body: me([]) }, 'POST /api/v1/auth/mfa/verify': (c) => { expect(c.body).toEqual({ code: '042917' }); return { body: { state: 'ACTIVE' } } } })
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }))
+    expect(await screen.findByText('welcome Staff')).toBeInTheDocument()
+  })
+
+  it('tells the person when the code could not be sent, and lets them ask again', async () => {
+    fakeBackend({ 'GET /api/v1/auth/me': { status: 401 }, 'POST /api/v1/auth/login': { body: { state: 'PENDING_MFA_VERIFY' } },
+      'POST /api/v1/auth/otp/send': problem(502, 'SMS_SEND_FAILED', 'Could not send the code. Please try again in a moment.') })
+    open()
+    await userEvent.type(await screen.findByLabelText('Email'), 'a@b.test')
+    await userEvent.type(screen.getByLabelText('Password'), 'pw')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send the code')
+    expect(screen.getByRole('button', { name: 'Send a new code' })).toBeEnabled()
+  })
+
+  it('says clearly when the account has no phone number registered', async () => {
+    fakeBackend({ 'GET /api/v1/auth/me': { status: 401 }, 'POST /api/v1/auth/login': problem(403, 'PHONE_REQUIRED', 'No phone number is registered for this account. Ask the owner to add one.') })
+    open()
+    await userEvent.type(await screen.findByLabelText('Email'), 'a@b.test')
+    await userEvent.type(screen.getByLabelText('Password'), 'pw')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ask the owner to add one')
   })
 
   it('forces a new password, and will not submit mismatching or short ones', async () => {

@@ -92,12 +92,22 @@ app:
   bootstrap:
     owner-email: ${BOOTSTRAP_OWNER_EMAIL:}
     owner-password: ${BOOTSTRAP_OWNER_PASSWORD:}
+    owner-phone: ${BOOTSTRAP_OWNER_PHONE:}          # required when SMS codes are on: the owner's sign-in codes go here
   openapi:
     enabled: false
   loyalty:                                     # tunable by the shop; defaults shown
     rupees-per-point: ${LOYALTY_RUPEES_PER_POINT:100}   # 1 point earned per this many rupees of goods paid
     point-value: ${LOYALTY_POINT_VALUE:1.00}            # rupees one point is worth when redeemed
     max-redeem-percent: ${LOYALTY_MAX_REDEEM_PERCENT:20}   # at most this % of an order can be paid with points (0-50)
+  sms:                                         # staff sign-in codes by SMS (MSG91). Off by default; when on, every staff login needs a code
+    enabled: ${SMS_OTP_ENABLED:false}
+    authkey: ${SMS_MSG91_AUTHKEY:}              # secret: environment only
+    template-id: ${SMS_MSG91_TEMPLATE_ID:}      # DLT-approved OTP template containing ##OTP##
+    otp-ttl: ${SMS_OTP_TTL:5m}
+    resend-cooldown: ${SMS_OTP_RESEND_COOLDOWN:30s}
+    max-attempts: ${SMS_OTP_MAX_ATTEMPTS:5}
+    max-per-user-per-hour: ${SMS_OTP_MAX_PER_USER_HOUR:6}
+    max-per-store-per-day: ${SMS_OTP_MAX_PER_DAY:200}   # cost and abuse ceiling
   delivery:                                    # distance pricing for customers who share a WhatsApp location pin; no shop coordinates = off
     shop-lat: ${DELIVERY_SHOP_LAT:}
     shop-lon: ${DELIVERY_SHOP_LON:}

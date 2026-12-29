@@ -24,6 +24,7 @@ public abstract class IntegrationTest {
     static class ClockConfig {
         @Bean @Primary MutableClock testClock() { return new MutableClock(); }
         @Bean @Primary FakeWhatsAppClient fakeWhatsAppClient() { return new FakeWhatsAppClient(); }
+        @Bean @Primary FakeSmsSender fakeSmsSender() { return new FakeSmsSender(); }
     }
 
     @DynamicPropertySource

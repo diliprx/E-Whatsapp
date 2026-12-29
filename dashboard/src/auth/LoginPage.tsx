@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useOtpChannel } from './useOtpChannel'
 import { api } from '../api/client'
 import type { SessionState } from '../api/types'
 import { Button, Card, ErrorNote, Field, inputCls } from '../components/ui'
@@ -41,10 +42,12 @@ function Credentials({ onSubmit }: { onSubmit: (e: string, p: string) => Promise
 }
 
 function Verify({ onDone }: { onDone: (s: SessionState) => Promise<void> }) {
+  const { channel, error: sendError, left, resend } = useOtpChannel()
   const [code, setCode] = useState('')
   const [recovery, setRecovery] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const sms = channel.mode === 'sms'
   async function go(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(null)
     try {
@@ -52,13 +55,17 @@ function Verify({ onDone }: { onDone: (s: SessionState) => Promise<void> }) {
       await onDone(r.state)
     } catch (err) { setError(err); setBusy(false) }
   }
+  if (channel.mode === 'loading') return <p className="text-sm text-slate-600">Sending your code...</p>
   return (
     <form onSubmit={go} className="space-y-3">
-      <p className="text-sm text-slate-600">Enter the code from your authenticator app.</p>
+      <p className="text-sm text-slate-600">{sms ? (channel.hint ? `We sent a 6-digit code by SMS to ${channel.hint}.` : 'We could not send your code yet.') : 'Enter the code from your authenticator app.'}</p>
       <Field label={recovery ? 'Recovery code' : '6-digit code'}><input className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} inputMode={recovery ? 'text' : 'numeric'} autoComplete="one-time-code" maxLength={recovery ? 16 : 6} /></Field>
+      <ErrorNote error={sendError} />
       <ErrorNote error={error} />
       <Button type="submit" disabled={busy || code.trim().length < 6} className="w-full">Verify</Button>
-      <button type="button" className="text-xs text-slate-500 underline" onClick={() => { setRecovery(!recovery); setCode('') }}>{recovery ? 'Use authenticator code' : 'Use a recovery code'}</button>
+      {sms
+        ? <button type="button" className="text-xs text-slate-500 underline disabled:no-underline disabled:opacity-60" disabled={left > 0} onClick={() => void resend()}>{left > 0 ? `Resend code in ${left}s` : 'Send a new code'}</button>
+        : <button type="button" className="text-xs text-slate-500 underline" onClick={() => { setRecovery(!recovery); setCode('') }}>{recovery ? 'Use authenticator code' : 'Use a recovery code'}</button>}
     </form>
   )
 }

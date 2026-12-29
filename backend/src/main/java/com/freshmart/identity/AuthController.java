@@ -54,6 +54,13 @@ public class AuthController {
         return Map.of("state", "ACTIVE", "recoveryCodes", d.recoveryCodes());   // shown once
     }
 
+    /** Sends the SMS code to the phone registered for the signed-in (or half signed-in) user. No body: the destination can never be chosen by the caller. */
+    @PostMapping("/otp/send")
+    public Map<String, Object> otpSend(@AuthenticationPrincipal AdminPrincipal p) {
+        var s = auth.sendOtp(p);
+        return Map.of("method", "SMS", "phoneHint", s.phoneHint(), "resendInSeconds", s.resendInSeconds());
+    }
+
     @PostMapping("/mfa/verify")
     public Map<String, Object> verify(@AuthenticationPrincipal AdminPrincipal p, @Valid @RequestBody CodeRequest req,
                                       HttpServletResponse res) {

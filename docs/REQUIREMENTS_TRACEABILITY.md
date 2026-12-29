@@ -191,3 +191,15 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Customer location is private | encrypted pin and address; distance frozen on order; V016 | `deliveryWithinThreeKm...` (ciphertext checks) |
 | WhatsApp message limits respected | `Interactive` clipping and caps | `InteractiveTest` (4) |
 
+## Phase 8c additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Staff sign in with an SMS code on every login | `AuthService`, `SmsOtpService`, `/auth/otp/send` | `StaffSmsOtpIT.everyLoginNeedsAFreshCode...` |
+| Codes: single-use, expiring, guess-limited, hashed | `SmsOtpService`, `sms_otps` (V017) | `aCodeWorksOnceOnly...`, `wrongOrExpired...`, `tooManyWrongGuesses...`, `codesAndPhonesAreNotStoredInTheClear` |
+| SMS cost/abuse control | cooldown, per-user hourly and per-shop daily caps | `resendWithinTheCooldown...`, `sendingIsCappedPerUserPerHour` |
+| Phone is private; only the registered number is texted | encrypted `phone_enc`, masked hint, no destination in request | `everyLoginNeeds...`, `Msg91SmsSenderTest` |
+| Changing a phone is controlled and audited | `PUT /admin/users/{id}/phone`: USER_MANAGE + fresh code, sessions revoked | `stepUpUsesANewSmsCode...` |
+| Provider failures handled honestly | MSG91 body checked, generic error, no usable code | `aProviderFailure...`, `aSuccessStatusWithAnErrorBodyIsAFailure` |
+| Account without a phone cannot sign in | `PHONE_REQUIRED` | `anAccountWithoutAPhone...` |
+

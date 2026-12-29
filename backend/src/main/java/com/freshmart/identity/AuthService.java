@@ -49,13 +49,15 @@ public class AuthService {
     private final StoreService stores;
     private final AppProperties props;
     private final Clock clock;
+    private final SmsOtpService smsOtp;
     private final SecureRandom random = new SecureRandom();
     private final String dummyHash;
 
     public AuthService(UserRepository users, RoleDirectory roles, MfaRepository mfa, SessionService sessions, AdminSessionRepository sessionRepo,
                        LoginAttemptService attempts, PasswordEncoder encoder, PasswordPolicy policy, FieldCipher cipher,
                        TotpService totp, AuditService audit, SecurityEventService events, StoreService stores,
-                       AppProperties props, Clock clock) {
+                       AppProperties props, Clock clock, SmsOtpService smsOtp) {
+        this.smsOtp = smsOtp;
         this.users = users; this.roles = roles; this.mfa = mfa; this.sessions = sessions; this.sessionRepo = sessionRepo; this.attempts = attempts;
         this.encoder = encoder; this.policy = policy; this.cipher = cipher; this.totp = totp; this.audit = audit;
         this.events = events; this.stores = stores; this.props = props; this.clock = clock;
@@ -99,6 +101,10 @@ public class AuthService {
     }
 
     private SessionState afterPassword(UserAccount user) {
+        if (smsOtp.enabled()) {                                        // SMS replaces the authenticator app: every staff sign-in needs a fresh code
+            if (user.getPhoneEnc() == null) throw ApiException.forbidden("PHONE_REQUIRED", "No phone number is registered for this account. Ask the owner to add one.");
+            return SessionState.PENDING_MFA_VERIFY;
+        }
         boolean required = roles.grantsOf(user.getStoreId(), user.getId()).mfaRequired();
         boolean enrolled = mfa.find(user.getStoreId(), user.getId()).map(MfaRepository.MfaRow::confirmed).orElse(false);
         if (enrolled) return SessionState.PENDING_MFA_VERIFY;
@@ -114,6 +120,7 @@ public class AuthService {
             throw ApiException.forbidden("INVALID_CREDENTIALS", "Current password is incorrect");
         }
         policy.validate(next, user.getEmail());
+        SessionState state = p.state() == SessionState.PENDING_PASSWORD_CHANGE ? afterPassword(user) : p.state();     // may refuse (no phone) BEFORE anything is changed
         if (encoder.matches(next, user.getPasswordHash())) throw ApiException.badRequest("WEAK_PASSWORD", "New password must differ from the current one");
         user.setPassword(encoder.encode(next), false, clock.instant());
         users.save(user);
@@ -121,7 +128,6 @@ public class AuthService {
         audit.record(p.userId(), p.email(), "PASSWORD_CHANGED", "user", p.userId().toString(), Map.of());
         // Re-evaluate: a session stuck in PENDING_PASSWORD_CHANGE moves on; an ACTIVE session keeps its state.
         AdminSession currentSession = sessionOf(p);
-        SessionState state = p.state() == SessionState.PENDING_PASSWORD_CHANGE ? afterPassword(user) : p.state();
         var issued = sessions.rotate(currentSession, user, state,
                 state == SessionState.ACTIVE ? p.mfaVerifiedAt() : null, "ROTATED_PASSWORD_CHANGE");
         return new LoginResult(issued, state);
@@ -130,6 +136,7 @@ public class AuthService {
     // ---------------------------------------------------------------- MFA
     @Transactional
     public EnrolStart enrolStart(AdminPrincipal p) {
+        if (smsOtp.enabled()) throw ApiException.conflict("MFA_METHOD_SMS", "This shop uses SMS codes; authenticator enrolment is not available");
         if (mfa.find(p.storeId(), p.userId()).map(MfaRepository.MfaRow::confirmed).orElse(false))
             throw ApiException.conflict("MFA_ALREADY_ENROLLED", "MFA is already enrolled");
         String secret = totp.newSecret();
@@ -139,6 +146,7 @@ public class AuthService {
 
     @Transactional(noRollbackFor = ApiException.class)
     public EnrolDone enrolConfirm(AdminPrincipal p, String code) {
+        if (smsOtp.enabled()) throw ApiException.conflict("MFA_METHOD_SMS", "This shop uses SMS codes; authenticator enrolment is not available");
         var row = mfa.find(p.storeId(), p.userId()).filter(r -> !r.confirmed())
                 .orElseThrow(() -> ApiException.conflict("MFA_NOT_STARTED", "Start MFA enrolment first"));
         String secret = cipher.decrypt(row.secretEnc(), aad(p.userId()));
@@ -167,7 +175,9 @@ public class AuthService {
             throw BAD_CREDS;
         }
         boolean good = false;
-        if (recoveryCode != null && !recoveryCode.isBlank()) {
+        if (smsOtp.enabled()) {
+            good = smsOtp.verify(user, code);                           // recovery codes and authenticator codes do not apply while SMS is the second factor
+        } else if (recoveryCode != null && !recoveryCode.isBlank()) {
             good = mfa.consumeRecoveryCode(p.storeId(), p.userId(), Hashing.sha256(recoveryCode.trim().toUpperCase(Locale.ROOT)));
             if (good) {
                 events.record("MFA_RECOVERY_CODE_USED", "HIGH", p.userId(), null, Map.of());
@@ -195,6 +205,19 @@ public class AuthService {
         attempts.record(p.storeId(), user.getEmail(), null, "SUCCESS");
         audit.record(p.userId(), p.email(), "MFA_VERIFIED", "user", p.userId().toString(), Map.of());
         return new LoginResult(issued, SessionState.ACTIVE);
+    }
+
+    /** Sends (or, within the cooldown, reports) the SMS code for a pending sign-in or a step-up. Needs only the current session; the phone number is never taken from the request. */
+    @Transactional(noRollbackFor = ApiException.class)
+    public SmsOtpService.Sent sendOtp(AdminPrincipal p) {
+        UserAccount user = users.findByStoreIdAndId(p.storeId(), p.userId()).orElseThrow(() -> ApiException.notFound("User"));
+        if (attempts.isThrottled(p.storeId(), user.getEmail())) {
+            sessions.revoke(p.storeId(), p.sessionId(), "MFA_THROTTLED");
+            throw BAD_CREDS;
+        }
+        var sent = smsOtp.send(user);
+        audit.record(p.userId(), p.email(), "SMS_OTP_SENT", "user", p.userId().toString(), Map.of("purpose", p.state() == SessionState.ACTIVE ? "STEP_UP" : "LOGIN"));
+        return sent;
     }
 
     private void failMfa(AdminPrincipal p) {

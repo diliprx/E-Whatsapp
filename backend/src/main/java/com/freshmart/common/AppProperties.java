@@ -27,7 +27,7 @@ public record AppProperties(Store store, Security security, Cors cors, Bootstrap
 
     public record Cors(@DefaultValue List<String> allowedOrigins) {}
 
-    public record Bootstrap(String ownerEmail, String ownerPassword) {}
+    public record Bootstrap(String ownerEmail, String ownerPassword, String ownerPhone) {}
 
     public record Openapi(@DefaultValue("false") boolean enabled) {}
 }

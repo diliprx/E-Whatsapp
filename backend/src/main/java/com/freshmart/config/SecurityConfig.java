@@ -73,7 +73,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                 .requestMatchers("/webhooks/whatsapp").permitAll()                         // GET challenge + signed POST; the controller verifies
                 .requestMatchers("/api/v1/auth/mfa/enroll/**").hasAuthority("PENDING_MFA_ENROLL")
-                .requestMatchers("/api/v1/auth/mfa/verify").hasAnyAuthority("PENDING_MFA_VERIFY", "SESSION_ACTIVE")
+                .requestMatchers("/api/v1/auth/mfa/verify", "/api/v1/auth/otp/send").hasAnyAuthority("PENDING_MFA_VERIFY", "SESSION_ACTIVE")
                 .requestMatchers("/api/v1/auth/password").hasAnyAuthority("PENDING_PASSWORD_CHANGE", "SESSION_ACTIVE")
                 .requestMatchers("/api/v1/auth/logout").authenticated()
                 .requestMatchers("/api/v1/auth/me").hasAuthority("SESSION_ACTIVE")

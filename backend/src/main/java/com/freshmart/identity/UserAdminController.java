@@ -17,7 +17,9 @@ import java.util.UUID;
 @RequestMapping("/api/v1/admin/users")
 public class UserAdminController {
     public record CreateUser(@NotBlank @Size(max = 254) String email, @NotBlank @Size(max = 120) String displayName,
-                             @NotBlank @Size(max = 128) String temporaryPassword, @NotEmpty @Size(max = 7) List<@Size(max = 40) String> roles) {}
+                             @NotBlank @Size(max = 128) String temporaryPassword, @NotEmpty @Size(max = 7) List<@Size(max = 40) String> roles,
+                             @Size(max = 20) String phone) {}
+    public record PhoneRequest(@NotBlank @Size(max = 20) String phone) {}
     public record RolesRequest(@NotEmpty @Size(max = 7) List<@Size(max = 40) String> roles) {}
     public record PasswordRequest(@NotBlank @Size(max = 128) String temporaryPassword) {}
 
@@ -36,7 +38,13 @@ public class UserAdminController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('USER_MANAGE') and @mfaGuard.recent(authentication)")
     public UserAdminService.UserView create(@AuthenticationPrincipal AdminPrincipal p, @Valid @RequestBody CreateUser r) {
-        return service.create(p, r.email(), r.displayName(), r.temporaryPassword(), r.roles());
+        return service.create(p, r.email(), r.displayName(), r.temporaryPassword(), r.roles(), r.phone());
+    }
+
+    @PutMapping("/{id}/phone")
+    @PreAuthorize("hasAuthority('USER_MANAGE') and @mfaGuard.recent(authentication)")
+    public UserAdminService.UserView setPhone(@AuthenticationPrincipal AdminPrincipal p, @PathVariable UUID id, @Valid @RequestBody PhoneRequest r) {
+        return service.setPhone(p, id, r.phone());
     }
 
     @PutMapping("/{id}/roles")

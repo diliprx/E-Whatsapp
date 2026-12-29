@@ -32,9 +32,11 @@ public class BootstrapOwnerRunner implements ApplicationRunner {
     private final PasswordPolicy policy;
     private final AuditService audit;
     private final TransactionTemplate tx;
+    private final SmsOtpService smsOtp;
 
     public BootstrapOwnerRunner(AppProperties props, StoreService stores, UserRepository users, RoleDirectory roles,
-                                PasswordEncoder encoder, PasswordPolicy policy, AuditService audit, TransactionTemplate tx) {
+                                PasswordEncoder encoder, PasswordPolicy policy, AuditService audit, TransactionTemplate tx, SmsOtpService smsOtp) {
+        this.smsOtp = smsOtp;
         this.props = props; this.stores = stores; this.users = users; this.roles = roles;
         this.encoder = encoder; this.policy = policy; this.audit = audit; this.tx = tx;
     }
@@ -50,7 +52,11 @@ public class BootstrapOwnerRunner implements ApplicationRunner {
                 return;
             }
             policy.validate(props.bootstrap().ownerPassword(), email);   // fails startup without echoing the password
-            UserAccount u = users.saveAndFlush(new UserAccount(storeId, email, "Owner", encoder.encode(props.bootstrap().ownerPassword()), true));
+            String phone = props.bootstrap().ownerPhone();
+            if (smsOtp.enabled() && (phone == null || phone.isBlank())) throw new IllegalStateException("BOOTSTRAP_OWNER_PHONE is required while SMS codes are enabled");
+            UserAccount owner = new UserAccount(storeId, email, "Owner", encoder.encode(props.bootstrap().ownerPassword()), true);
+            if (phone != null && !phone.isBlank()) owner.setPhoneEnc(smsOtp.encryptPhone(owner.getId(), phone));
+            UserAccount u = users.saveAndFlush(owner);
             roles.replaceRoles(storeId, u.getId(), List.of(roles.roleIds().get("OWNER")), null);
             audit.record(null, "bootstrap", "OWNER_BOOTSTRAPPED", "user", u.getId().toString(), Map.of("email", email));
             log.warn("Bootstrap OWNER created. Remove BOOTSTRAP_OWNER_* from the environment now.");

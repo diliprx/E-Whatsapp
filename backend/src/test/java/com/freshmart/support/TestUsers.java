@@ -26,11 +26,23 @@ public class TestUsers {
     private final TotpService totp;
     private final StoreService stores;
     private final TransactionTemplate tx;
+    private final SmsOtpService smsOtp;
 
     public TestUsers(UserRepository users, RoleDirectory roles, MfaRepository mfa, PasswordEncoder encoder, FieldCipher cipher,
-                     TotpService totp, StoreService stores, TransactionTemplate tx) {
+                     TotpService totp, StoreService stores, TransactionTemplate tx, SmsOtpService smsOtp) {
+        this.smsOtp = smsOtp;
         this.users = users; this.roles = roles; this.mfa = mfa; this.encoder = encoder; this.cipher = cipher;
         this.totp = totp; this.stores = stores; this.tx = tx;
+    }
+
+    /** Registers a sign-in phone for an account (as the owner would). */
+    public void setPhone(UUID userId, String rawPhone) {
+        UUID storeId = stores.defaultStore().id();
+        StoreContext.runAs(storeId, () -> tx.executeWithoutResult(s -> {
+            UserAccount u = users.findByStoreIdAndId(storeId, userId).orElseThrow();
+            u.setPhoneEnc(smsOtp.encryptPhone(userId, rawPhone));
+            users.saveAndFlush(u);
+        }));
     }
 
     public Account create(String role, boolean withMfa) { return create(List.of(role), withMfa, false); }

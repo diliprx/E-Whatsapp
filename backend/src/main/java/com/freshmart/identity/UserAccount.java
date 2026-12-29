@@ -17,6 +17,7 @@ public class UserAccount {
     @Column(name = "must_change_password", nullable = false) private boolean mustChangePassword;
     @Column(name = "password_changed_at") private Instant passwordChangedAt;
     @Column(name = "last_login_at") private Instant lastLoginAt;
+    @Column(name = "phone_enc") private String phoneEnc;
     @Version private long version;
 
     protected UserAccount() {}
@@ -44,5 +45,7 @@ public class UserAccount {
     public void setPassword(String hash, boolean mustChange, Instant now) {
         this.passwordHash = hash; this.mustChangePassword = mustChange; this.passwordChangedAt = now;
     }
+    public String getPhoneEnc() { return phoneEnc; }
+    public void setPhoneEnc(String phoneEnc) { this.phoneEnc = phoneEnc; }
     public void markLogin(Instant now) { this.lastLoginAt = now; }
 }
