@@ -180,7 +180,10 @@ class PurchasingIT extends IntegrationTest {
         for (var f : fs) f.get(60, TimeUnit.SECONDS);
         pool.shutdown();
         assertThat(onHand(p)).isEqualByComparingTo("10");
-        assertThat(avgCost(p)).isEqualByComparingTo("19.000000");
+        // avg_cost is stored to 6 decimals and recomputed per receipt, so the arrival order of concurrent receipts can move the last digit (18.999999 vs 19.000000).
+        // What matters: the average is right to within a millionth of a rupee, and the stock VALUE (what COGS and the balance sheet use, 2 decimals) is exact.
+        assertThat(avgCost(p)).isBetween(new BigDecimal("18.999990"), new BigDecimal("19.000010"));
+        assertThat(avgCost(p).multiply(onHand(p)).setScale(2, java.math.RoundingMode.HALF_UP)).isEqualByComparingTo("190.00");
         assertThat(db.one("SELECT coalesce(sum(line_cost),0) FROM purchase_items WHERE product_id=?", BigDecimal.class, p)).isEqualByComparingTo("190.00");
     }
 
