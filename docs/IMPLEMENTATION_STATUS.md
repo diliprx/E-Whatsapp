@@ -302,3 +302,27 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 - UI is English only; staff-facing translation not planned until requested.
 - Production serving (Nginx, CSP, HSTS) is Phase 10; the dashboard only works same-origin.
 
+---
+
+## Phase 8b - Tap-to-order on WhatsApp and delivery by distance (2026-12-29)
+
+**Status: implemented and tested locally with simulated Meta webhooks. NOT yet run against real WhatsApp.** 270 backend tests green (71 unit/architecture + 199 integration), migration V016.
+
+### Delivered
+- **Ordering by tapping, no typing:** menu (category buttons, or a list if there are more than two) -> item list (9 per page, "More items" row) -> quantity list on the item (250 g ... 5 kg, 1-12 pieces, each row shows its price) -> "Add more / My cart / Checkout" buttons -> "Pick up / Home delivery" buttons. Typed commands (`2 kg tomato`, `CART`, `CHECKOUT`, `PAID ...`) still work as a fallback.
+- **Security of taps:** a tap carries only an id. Quantity ids are an index into a list the server builds, never an amount; product ids are re-checked against the catalogue; malformed, stale or forged ids show the menu and change nothing (tested with 12 bad ids). Prices, stock and totals are still decided only by the server.
+- **Delivery by location pin:** after "Home delivery" the customer taps a WhatsApp "Send location" button. The server computes the straight-line distance to the shop: free up to 3 km, Rs 10 for every started km beyond that, no delivery beyond 10 km (all configurable: `DELIVERY_*`). The customer sees distance + fee, may type a house number/landmark, then taps "Place order". The fee is recomputed at checkout from the stored pin; the chat never supplies it. Pins of (0,0), out of range, or non-numeric are refused.
+- **Privacy:** the pin and the address are encrypted at rest; the order stores the measured distance (frozen with the order); staff see a map link plus the customer's note as plain text.
+- Interactive messages fall back to their plain-text body if Meta refuses the buttons. Outbox now sends in queue order (it could reorder messages queued in the same instant).
+- Pincode-zone delivery is unchanged and still used when the customer types an address.
+
+### NOT done / limitations
+- **Not tested with real WhatsApp.** The live test needs: the exposed Meta app secret reset and a new token, a public HTTPS tunnel (needs your approval), and the real shop coordinates in the environment (`DELIVERY_SHOP_LAT/LON`; none are in Git).
+- **No true checkboxes or quantity steppers:** WhatsApp list messages cannot do multi-select or +/- counters. Each item is one tap to open, one tap for the amount, and "Add more" repeats. A WhatsApp Flow (real checkboxes) or a Meta catalogue (native cart with +/-) would need extra Meta setup and is not built.
+- Distance is straight-line, not road distance, so far orders can be slightly under-charged.
+- The category menu lists at most 9 categories (fine for fruits/vegetables, needs paging later).
+- Items out of stock are still listed; the shortage is reported at checkout. Customer-visible text for the new screens is English only (other languages fall back).
+- Typed multi-item lists ("2 kg tomato, 1 kg onion") are not parsed; tapping replaces that.
+- The staff inbox shows a tap as its raw id (e.g. `q:<id>:3`) rather than the label.
+- Delivery order assignment and the rider's view of the pin are staff-dashboard work (Phase 8 slice 2).
+

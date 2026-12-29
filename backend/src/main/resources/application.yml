@@ -98,6 +98,13 @@ app:
     rupees-per-point: ${LOYALTY_RUPEES_PER_POINT:100}   # 1 point earned per this many rupees of goods paid
     point-value: ${LOYALTY_POINT_VALUE:1.00}            # rupees one point is worth when redeemed
     max-redeem-percent: ${LOYALTY_MAX_REDEEM_PERCENT:20}   # at most this % of an order can be paid with points (0-50)
+  delivery:                                    # distance pricing for customers who share a WhatsApp location pin; no shop coordinates = off
+    shop-lat: ${DELIVERY_SHOP_LAT:}
+    shop-lon: ${DELIVERY_SHOP_LON:}
+    free-km: ${DELIVERY_FREE_KM:3}             # no delivery fee up to this distance
+    per-km: ${DELIVERY_PER_KM:10}              # rupees for each started km beyond the free distance
+    max-km: ${DELIVERY_MAX_KM:10}              # no delivery beyond this distance
+    min-order: ${DELIVERY_MIN_ORDER:0}
   whatsapp:                                    # all values come from the environment; empty = integration disabled (nothing is sent, webhooks are refused)
     verify-token: ${WHATSAPP_VERIFY_TOKEN:}
     app-secret: ${WHATSAPP_APP_SECRET:}

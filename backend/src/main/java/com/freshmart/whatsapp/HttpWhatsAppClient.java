@@ -25,13 +25,32 @@ public class HttpWhatsAppClient implements WhatsAppClient {
 
     @Override
     public String sendText(String to, String text) throws SendException {
-        if (!configured()) throw new SendException("not configured", true);
+        Map<String, Object> body = envelope(to);
+        body.put("type", "text");
+        body.put("text", Map.of("preview_url", false, "body", text));
+        return post(body);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public String sendInteractive(String to, String interactiveJson) throws SendException {
+        Map<String, Object> body = envelope(to);
+        body.put("type", "interactive");
+        try { body.put("interactive", json.readValue(interactiveJson, Map.class)); }
+        catch (RuntimeException e) { throw new SendException("malformed interactive message", false); }
+        return post(body);
+    }
+
+    private static Map<String, Object> envelope(String to) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("messaging_product", "whatsapp");
         body.put("recipient_type", "individual");
         body.put("to", to);
-        body.put("type", "text");
-        body.put("text", Map.of("preview_url", false, "body", text));
+        return body;
+    }
+
+    private String post(Map<String, Object> body) throws SendException {
+        if (!configured()) throw new SendException("not configured", true);
         try {
             URI uri = URI.create(props.apiHost() + "/" + props.apiVersion() + "/" + props.phoneNumberId() + "/messages");
             if (!"https".equals(uri.getScheme()) && !"localhost".equals(uri.getHost())) throw new SendException("insecure api host", false);

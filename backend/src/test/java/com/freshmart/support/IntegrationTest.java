@@ -44,6 +44,8 @@ public abstract class IntegrationTest {
         r.add("app.whatsapp.phone-number-id", () -> "1234567890");
         r.add("app.whatsapp.api-version", () -> "vTEST");
         r.add("app.whatsapp.upi-id", () -> "testshop@upi");
+        r.add("app.delivery.shop-lat", () -> "13.0827");                 // test coordinates only (a public landmark), not the real shop
+        r.add("app.delivery.shop-lon", () -> "80.2707");
         r.add("app.whatsapp.outbox-job-enabled", () -> "false");       // tests drive the outbox explicitly
     }
 

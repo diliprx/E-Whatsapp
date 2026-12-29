@@ -181,3 +181,13 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Stock adjustments idempotent | key per dialog | `...one idempotency key per adjustment dialog` |
 | Role-appropriate menu | `Layout` permission filter | `shows only the sections a role may use` |
 
+## Phase 8b additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Customers order only through WhatsApp, by tapping | `ConversationEngine` tap flow, `Interactive` | `WhatsAppTapIT.aCustomerCanOrderWithoutTypingAnything`, paging test |
+| Taps cannot be forged into prices/amounts | quantity ids index a server-built list; ids re-validated | `forgedOrStaleTapsChangeNothing...` |
+| Delivery: free to 3 km then Rs 10/km, max radius | `DeliveryPolicy`, `OrderService.checkout` | `DeliveryPolicyTest`, `deliveryWithinThreeKm...`, `deliveryBeyondThreeKm...`, `aPinBeyondTheRadius...` |
+| Customer location is private | encrypted pin and address; distance frozen on order; V016 | `deliveryWithinThreeKm...` (ciphertext checks) |
+| WhatsApp message limits respected | `Interactive` clipping and caps | `InteractiveTest` (4) |
+

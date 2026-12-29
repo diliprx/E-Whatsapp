@@ -18,6 +18,14 @@ public class FakeWhatsAppClient implements WhatsAppClient {
 
     @Override public boolean configured() { return true; }
 
+    /** Interactive messages are recorded as their readable body plus the raw structure, so tests can check both. */
+    @Override public String sendInteractive(String to, String interactiveJson) throws SendException {
+        if (failure != null) throw failure;
+        String id = "wamid.OUT" + UUID.randomUUID().toString().replace("-", "");
+        sent.add(new Sent(to, "[interactive] " + interactiveJson, id));
+        return id;
+    }
+
     @Override public String sendText(String to, String text) throws SendException {
         if (failure != null) throw failure;
         String id = "wamid.OUT" + UUID.randomUUID().toString().replace("-", "");

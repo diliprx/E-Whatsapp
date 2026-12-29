@@ -41,6 +41,7 @@ public class OrderService {
     private final CartService carts;
     private final CustomerService customers;
     private final DeliveryZoneService zones;
+    private final DeliveryPolicy deliveryPolicy;
     private final ReservationService reservations;
     private final FieldCipher cipher;
     private final AuditService audit;
@@ -49,10 +50,10 @@ public class OrderService {
     private final ApplicationEventPublisher events;
     private final DiscountPolicy discounts;
 
-    public OrderService(JdbcClient jdbc, CartService carts, CustomerService customers, DeliveryZoneService zones, ReservationService reservations,
+    public OrderService(JdbcClient jdbc, CartService carts, CustomerService customers, DeliveryZoneService zones, DeliveryPolicy deliveryPolicy, ReservationService reservations,
                         FieldCipher cipher, AuditService audit, Clock clock, ApplicationEventPublisher events, DiscountPolicy discounts, @Value("${app.commerce.payment-window-minutes:30}") int paymentWindowMinutes) {
         this.events = events; this.discounts = discounts;
-        this.jdbc = jdbc; this.carts = carts; this.customers = customers; this.zones = zones; this.reservations = reservations;
+        this.jdbc = jdbc; this.carts = carts; this.customers = customers; this.zones = zones; this.deliveryPolicy = deliveryPolicy; this.reservations = reservations;
         this.cipher = cipher; this.audit = audit; this.clock = clock; this.paymentWindowMinutes = Math.max(5, Math.min(paymentWindowMinutes, 240));
     }
 
@@ -82,12 +83,20 @@ public class OrderService {
         CustomerService.Address address = null;
         PricingEngine.Delivery delivery = PricingEngine.Delivery.PICKUP;
         UUID zoneId = null;
+        BigDecimal distanceKm = null;
         if (fulfilment.equals("DELIVERY")) {
             if (addressId == null) throw ApiException.badRequest("ADDRESS_REQUIRED", "A delivery address is required");
             address = customers.address(customerId, addressId);
-            var zone = zones.forPincode(store, address.pincode()).orElseThrow(() -> ApiException.conflict("NOT_DELIVERABLE", "We do not deliver to this pincode"));
-            delivery = new PricingEngine.Delivery(zone.fee(), zone.minOrder(), zone.freeAbove());
-            zoneId = zone.id();
+            if (address.geo() != null) {                                              // pinned location: fee comes from the measured distance, computed here
+                var q = deliveryPolicy.quote(address.geo().lat(), address.geo().lon())
+                        .orElseThrow(() -> ApiException.conflict("NOT_DELIVERABLE", "Sorry, that location is outside our delivery area. You can pick the order up from the shop instead."));
+                delivery = new PricingEngine.Delivery(q.fee(), q.minOrder(), null);
+                distanceKm = q.distanceKm();
+            } else {
+                var zone = zones.forPincode(store, address.pincode()).orElseThrow(() -> ApiException.conflict("NOT_DELIVERABLE", "We do not deliver to this pincode"));
+                delivery = new PricingEngine.Delivery(zone.fee(), zone.minOrder(), zone.freeAbove());
+                zoneId = zone.id();
+            }
         }
         var undiscounted = PricingEngine.price(lines, delivery);                    // validates minimum order, tax set-up, totals
         var plan = discounts.plan(new DiscountPolicy.Request(customerId, couponCode, redeemPoints, undiscounted.subtotal(), paidOrderCount(store, customerId) > 0), true);
@@ -102,13 +111,13 @@ public class OrderService {
         try {
             jdbc.sql("""
                     INSERT INTO orders(id, store_id, order_no, customer_id, status, fulfilment_type, address_enc, delivery_pincode, zone_id,
-                                       subtotal, tax_included, delivery_fee, total, discount_total, idempotency_key, expires_at, created_at, updated_at)
-                    VALUES (:id,:s,:no,:c,'PENDING_PAYMENT',:f,:ae,:pin,:z,:sub,:tax,:fee,:tot,:disc,:k,:exp,:now,:now)""")
+                                       subtotal, tax_included, delivery_fee, total, discount_total, idempotency_key, expires_at, created_at, updated_at, delivery_distance_km)
+                    VALUES (:id,:s,:no,:c,'PENDING_PAYMENT',:f,:ae,:pin,:z,:sub,:tax,:fee,:tot,:disc,:k,:exp,:now,:now,:dist)""")
                     .param("id", orderId).param("s", store).param("no", orderNo).param("c", customerId).param("f", fulfilment)
                     .param("ae", address == null ? null : cipher.encrypt(address.address(), "order.address:" + orderId))
                     .param("pin", address == null ? null : address.pincode()).param("z", zoneId)
                     .param("sub", priced.subtotal()).param("tax", priced.taxIncluded()).param("fee", priced.deliveryFee()).param("tot", priced.total()).param("disc", priced.discount())
-                    .param("k", idempotencyKey).param("exp", Timestamp.from(now.plus(Duration.ofMinutes(paymentWindowMinutes)))).param("now", Timestamp.from(now)).update();
+                    .param("dist", distanceKm).param("k", idempotencyKey).param("exp", Timestamp.from(now.plus(Duration.ofMinutes(paymentWindowMinutes)))).param("now", Timestamp.from(now)).update();
         } catch (DuplicateKeyException e) {
             throw ApiException.conflict("DUPLICATE_REQUEST", "This checkout is already being processed; retry to fetch the order");
         }

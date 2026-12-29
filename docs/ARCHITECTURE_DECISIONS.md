@@ -96,3 +96,11 @@ Accepted. The backend already issues an HttpOnly, SameSite=Strict session cookie
 ## ADR-039: UI gating is cosmetic; server refusals drive behaviour
 Accepted. Hiding buttons by permission improves usability, but the UI never infers authority: every action is sent and the server's answer is shown. A refused sensitive action triggers a fresh-MFA prompt and one retry, because the server's 403 for a stale MFA step-up is deliberately indistinguishable from a missing permission.
 
+---
+
+## ADR-040: Tap ids are references, never values
+Accepted. Buttons and list rows carry only an id (`p:<product>`, `q:<product>:<index>`, `f:<step>`). The server rebuilds what that id may mean (the quantity options for that product type, the product's current price) and refuses anything unknown by showing the menu. A webhook body is signed by Meta but the tap text originates from a customer's phone, so it is treated as untrusted input like typed text.
+
+## ADR-041: Delivery distance is measured by the server from a pin; the fee is recomputed at checkout
+Accepted. The chat only stores the customer's coordinates. `DeliveryPolicy` (free km, per started km, radius, all configuration) turns them into a fee, and `OrderService.checkout` recomputes it from the stored pin so that an earlier quote can never be replayed at a different price. Straight-line distance is used (no external routing service, no extra data sharing); the shop accepts the small under-charge on winding routes for the trial.
+

@@ -21,7 +21,10 @@ import java.util.*;
 @Service
 public class CustomerService {
     public record CustomerView(UUID id, String maskedPhone, String language, boolean marketingConsent, String status) {}
-    public record Address(UUID id, String label, String address, String pincode) {}
+    public record Geo(double lat, double lon) {}
+    public record Address(UUID id, String label, String address, String pincode, Geo geo) {
+        public Address(UUID id, String label, String address, String pincode) { this(id, label, address, pincode, null); }
+    }
 
     private final JdbcClient jdbc;
     private final FieldCipher cipher;
@@ -82,13 +85,37 @@ public class CustomerService {
         return id;
     }
 
+    /** An address given as a WhatsApp location pin. Coordinates are encrypted like the rest of the address; the caller has already validated them. */
+    @Transactional
+    public UUID addPinnedAddress(UUID customerId, String label, String addressText, double lat, double lon) {
+        UUID store = StoreContext.require();
+        requireActive(store, customerId);
+        if (addressText == null || addressText.isBlank() || addressText.length() > 400) throw ApiException.badRequest("INVALID_ADDRESS", "Address must be 1-400 characters");
+        Long n = jdbc.sql("SELECT count(*) FROM customer_addresses WHERE store_id=:s AND customer_id=:c AND NOT removed").param("s", store).param("c", customerId).query(Long.class).single();
+        if (n >= 10) {                                                   // pins are throwaway: drop the oldest instead of refusing the order
+            jdbc.sql("UPDATE customer_addresses SET removed=true WHERE id = (SELECT id FROM customer_addresses WHERE store_id=:s AND customer_id=:c AND NOT removed ORDER BY created_at, id LIMIT 1)")
+                    .param("s", store).param("c", customerId).update();
+        }
+        UUID id = UUID.randomUUID();
+        jdbc.sql("INSERT INTO customer_addresses(id, store_id, customer_id, label, address_enc, pincode, geo_enc) VALUES (:id,:s,:c,:l,:a,NULL,:g)")
+                .param("id", id).param("s", store).param("c", customerId).param("l", label == null ? null : clip(label, 40))
+                .param("a", cipher.encrypt(addressText.trim(), "customer.address:" + id))
+                .param("g", cipher.encrypt(lat + "," + lon, "customer.geo:" + id)).update();
+        return id;
+    }
+
     /** Address of THIS customer only; an id belonging to anyone else is "not found". */
     @Transactional(readOnly = true)
     public Address address(UUID customerId, UUID addressId) {
         UUID store = StoreContext.require();
-        return jdbc.sql("SELECT id, label, address_enc, pincode FROM customer_addresses WHERE store_id=:s AND customer_id=:c AND id=:id AND NOT removed")
+        return jdbc.sql("SELECT id, label, address_enc, pincode, geo_enc FROM customer_addresses WHERE store_id=:s AND customer_id=:c AND id=:id AND NOT removed")
                 .param("s", store).param("c", customerId).param("id", addressId)
-                .query((rs, i) -> new Address((UUID) rs.getObject(1), rs.getString(2), cipher.decrypt(rs.getString(3), "customer.address:" + rs.getObject(1)), rs.getString(4)))
+                .query((rs, i) -> {
+                    String g = rs.getString(5);
+                    Geo geo = null;
+                    if (g != null) { String[] ll = cipher.decrypt(g, "customer.geo:" + rs.getObject(1)).split(","); geo = new Geo(Double.parseDouble(ll[0]), Double.parseDouble(ll[1])); }
+                    return new Address((UUID) rs.getObject(1), rs.getString(2), cipher.decrypt(rs.getString(3), "customer.address:" + rs.getObject(1)), rs.getString(4), geo);
+                })
                 .optional().orElseThrow(() -> ApiException.notFound("Address"));
     }
 

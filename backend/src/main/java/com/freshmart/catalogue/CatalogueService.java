@@ -217,6 +217,26 @@ public class CatalogueService {
         return out;
     }
 
+    public record ShopCategory(UUID id, String name) {}
+
+    /** Active categories for the chat menu, in the shop's display order. */
+    @Transactional(readOnly = true)
+    public List<ShopCategory> shopCategories(UUID storeId) {
+        return repo.categories(storeId).stream().filter(CatalogueRepository.CategoryRow::active).map(c -> new ShopCategory(c.id(), c.name())).toList();
+    }
+
+    /** One page of a category's SELLABLE products (active and with a tax class set; others would fail at checkout). Asks for one extra row so the caller knows if there is a next page. */
+    @Transactional(readOnly = true)
+    public List<ShopProduct> shopCategoryPage(UUID storeId, UUID categoryId, String lang, int offset, int limit) {
+        List<ShopProduct> out = new ArrayList<>();
+        for (ProductRow r : repo.products(storeId, null, categoryId, true, Math.max(1, Math.min(limit, 50)), Math.max(0, offset))) {
+            if (r.taxClass() == null) continue;
+            String name = repo.translations(storeId, r.id()).stream().filter(t -> t.lang().equals(lang)).map(TranslationRow::name).findFirst().orElse(r.name());
+            out.add(new ShopProduct(r.id(), name, UnitType.valueOf(r.unitType()), r.sellingPrice(), r.priceUnitQty()));
+        }
+        return out;
+    }
+
     /** Shop-facing details for specific products, in the given order; inactive or unknown ids are dropped. */
     @Transactional(readOnly = true)
     public List<ShopProduct> shopProducts(UUID storeId, List<UUID> ids, String lang) {

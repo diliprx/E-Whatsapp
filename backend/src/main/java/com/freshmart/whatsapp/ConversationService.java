@@ -87,7 +87,7 @@ public class ConversationService {
         var rows = jdbc.sql("""
                 SELECT m.id, m.conversation_id, c.customer_id, m.body_enc, m.attempts FROM whatsapp_messages m
                 JOIN whatsapp_conversations c ON c.id = m.conversation_id AND c.store_id = m.store_id
-                WHERE m.store_id=:s AND m.status='QUEUED' AND m.next_attempt_at <= :now ORDER BY m.next_attempt_at, m.id LIMIT :l FOR UPDATE OF m SKIP LOCKED""")
+                WHERE m.store_id=:s AND m.status='QUEUED' AND m.next_attempt_at <= :now ORDER BY m.next_attempt_at, m.seq LIMIT :l FOR UPDATE OF m SKIP LOCKED""")
                 .param("s", store).param("now", ts(now)).param("l", limit)
                 .query((rs, i) -> new Object[]{rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4), rs.getInt(5)}).list();
         List<Due> out = new ArrayList<>();
@@ -164,7 +164,7 @@ public class ConversationService {
     public List<MessageView> messages(UUID convId, int limit) {
         var rows = jdbc.sql("SELECT id, direction, msg_type, body_enc, status, sent_by, created_at FROM whatsapp_messages WHERE store_id=:s AND conversation_id=:c ORDER BY seq DESC LIMIT :l")
                 .param("s", StoreContext.require()).param("c", convId).param("l", Math.max(1, Math.min(limit, 200)))
-                .query((rs, i) -> new MessageView((UUID) rs.getObject(1), rs.getString(2), rs.getString(3), rs.getString(4) == null ? null : cipher.decrypt(rs.getString(4), aad((UUID) rs.getObject(1))),
+                .query((rs, i) -> new MessageView((UUID) rs.getObject(1), rs.getString(2), rs.getString(3), rs.getString(4) == null ? null : Interactive.bodyOf(cipher.decrypt(rs.getString(4), aad((UUID) rs.getObject(1)))),
                         rs.getString(5), (UUID) rs.getObject(6), rs.getTimestamp(7).toInstant())).list();
         List<MessageView> out = new ArrayList<>(rows);
         Collections.reverse(out);

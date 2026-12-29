@@ -53,10 +53,11 @@ public class ConversationEngine {
     private final SearchService fuzzy;
     private final AdvisorGuard advisor;
     private final com.freshmart.promotion.PromotionService promotions;
+    private final DeliveryPolicy delivery;
 
     public ConversationEngine(Msg msg, CatalogueService catalogue, CartService carts, OrderService orders, PaymentService payments, CustomerService customers,
-                              DeliveryZoneService zones, WhatsAppProperties props, SearchService fuzzy, AdvisorGuard advisor, com.freshmart.promotion.PromotionService promotions) {
-        this.fuzzy = fuzzy; this.advisor = advisor; this.promotions = promotions;
+                              DeliveryZoneService zones, WhatsAppProperties props, SearchService fuzzy, AdvisorGuard advisor, com.freshmart.promotion.PromotionService promotions, DeliveryPolicy delivery) {
+        this.delivery = delivery; this.fuzzy = fuzzy; this.advisor = advisor; this.promotions = promotions;
         this.msg = msg; this.catalogue = catalogue; this.carts = carts; this.orders = orders; this.payments = payments; this.customers = customers; this.zones = zones; this.props = props;
     }
 
@@ -68,8 +69,12 @@ public class ConversationEngine {
         Ctx x = new Ctx();
         x.state = c.state(); x.data = new HashMap<>(c.ctx()); x.handover = c.handover(); x.unknown = c.unknownCount();
         x.lang = customers.language(c.customerId());
-        if (!"text".equals(type)) mediaReply(x, type);
-        else dispatch(x, c.customerId(), clip(rawText), wamid);
+        switch (type == null ? "" : type) {
+            case "text" -> dispatch(x, c.customerId(), clip(rawText), wamid);
+            case "interactive" -> tap(x, c.customerId(), rawText == null ? "" : rawText.strip(), wamid);
+            case "location" -> location(x, c.customerId(), rawText, wamid);
+            default -> mediaReply(x, type);
+        }
         return new Result(x.out, x.state, x.data, x.handover, x.unknown);
     }
 
@@ -82,13 +87,13 @@ public class ConversationEngine {
     // ------------------------------------------------------------------ dispatch
     private void dispatch(Ctx x, UUID cust, String text, String wamid) {
         String t = text.toLowerCase(Locale.ROOT).trim().replaceAll("\\s+", " ");
-        if (t.isEmpty()) { x.out.add(msg.get(x.lang, "greeting")); return; }
+        if (t.isEmpty()) { menu(x); return; }
         if (STOP.contains(t)) { customers.withdrawMarketingConsent(cust); x.out.add(msg.get(x.lang, "stop_ack")); return; }
         if (SUBSCRIBE.contains(t)) { customers.grantMarketingConsent(cust); x.out.add(msg.get(x.lang, "subscribe_ack")); return; }
         if (t.equals("points") || t.equals("my points")) { points(x, cust); return; }
         if (HUMAN.contains(t)) { handover(x, "handover_ack"); return; }
         if (t.startsWith("lang ")) { language(x, cust, t.substring(5).trim()); return; }
-        if (GREET.contains(t)) { reset(x); x.out.add(msg.get(x.lang, "greeting")); return; }
+        if (GREET.contains(t)) { reset(x); menu(x); return; }
         if (HELP.contains(t)) { x.out.add(msg.get(x.lang, "help")); return; }
         var opt = CHECKOUT_OPTIONS.matcher(t);
         if (opt.matches()) { startCheckout(x, cust, opt.group(2)); return; }
@@ -105,6 +110,7 @@ public class ConversationEngine {
         switch (x.state) {
             case "CHOOSING_FULFILMENT" -> { fulfilment(x, cust, t, wamid); return; }
             case "AWAITING_ADDRESS" -> { address(x, cust, text, wamid); return; }
+            case "CONFIRM_DELIVERY" -> { deliveryNote(x, cust, text); return; }
             case "CHOOSING_PRODUCT" -> { if (choose(x, cust, t)) return; }
             case "ASK_QTY" -> { if (askedQty(x, cust, t)) return; }
             default -> { }
@@ -146,7 +152,7 @@ public class ConversationEngine {
             var s = advisor.advise(fullText, x.lang);
             if (s.isPresent()) switch (s.get().intent()) {
                 case SEARCH_PRODUCT -> hits = fuzzy.search(store, s.get().productQuery(), 5);
-                case GREETING -> { x.out.add(msg.get(x.lang, "greeting")); return null; }
+                case GREETING -> { menu(x); return null; }
                 case ORDER_STATUS -> { status(x, cust); return null; }
                 case TALK_TO_PERSON -> { handover(x, "handover_ack"); return null; }
                 default -> { }
@@ -210,7 +216,8 @@ public class ConversationEngine {
         if (qty.signum() <= 0) { x.out.add(msg.get(x.lang, "bad_qty")); return; }
         carts.addQuantity(cust, productId, qty, unit);                              // server validates unit, scale, ceiling, availability of the product
         reset(x);
-        x.out.add(msg.get(x.lang, "added", "qty", qty.stripTrailingZeros().toPlainString() + " " + unit.code(), "name", name));
+        x.out.add(Interactive.buttons(msg.get(x.lang, "added", "qty", qty.stripTrailingZeros().toPlainString() + " " + unit.code(), "name", name),
+                List.of(new Interactive.Button("m:menu", msg.get(x.lang, "btn_add_more")), new Interactive.Button("m:cart", msg.get(x.lang, "btn_cart")), new Interactive.Button("m:checkout", msg.get(x.lang, "btn_checkout")))));
     }
 
     private void showCart(Ctx x, UUID cust) {
@@ -220,7 +227,7 @@ public class ConversationEngine {
         int n = 1;
         for (var l : v.lines()) sb.append(msg.get(x.lang, "cart_line", "n", String.valueOf(n++), "name", l.line().name(), "qty", display(l.line().qtyBase(), l.line().unitType()), "total", l.lineTotal().toPlainString())).append('\n');
         sb.append(msg.get(x.lang, "cart_footer", "subtotal", v.subtotal().toPlainString()));
-        x.out.add(sb.toString());
+        x.out.add(Interactive.buttons(sb.toString(), List.of(new Interactive.Button("m:menu", msg.get(x.lang, "btn_add_more")), new Interactive.Button("m:checkout", msg.get(x.lang, "btn_checkout")), new Interactive.Button("m:clear", msg.get(x.lang, "btn_clear")))));
     }
 
     // ------------------------------------------------------------------ checkout
@@ -235,16 +242,12 @@ public class ConversationEngine {
             if (w.equals("points") || w.equals("redeem")) x.data.put("points", true); else x.data.put("coupon", w.toUpperCase(Locale.ROOT));
         }
         x.state = "CHOOSING_FULFILMENT";
-        x.out.add(msg.get(x.lang, "choose_fulfilment"));
+        x.out.add(Interactive.buttons(msg.get(x.lang, "choose_fulfilment_tap"), List.of(new Interactive.Button("f:pickup", msg.get(x.lang, "btn_pickup")), new Interactive.Button("f:delivery", msg.get(x.lang, "btn_delivery")))));
     }
 
     private void fulfilment(Ctx x, UUID cust, String t, String wamid) {
         if (t.equals("1") || t.equals("pickup") || t.equals("pick up")) { place(x, cust, "PICKUP", null, wamid); return; }
-        if (t.equals("2") || t.equals("delivery")) {
-            x.state = "AWAITING_ADDRESS";
-            x.out.add(msg.get(x.lang, "ask_address"));
-            return;
-        }
+        if (t.equals("2") || t.equals("delivery")) { askDelivery(x); return; }
         x.out.add(msg.get(x.lang, "choose_fulfilment"));
     }
 
@@ -298,6 +301,174 @@ public class ConversationEngine {
         if (pending.isEmpty()) { x.out.add(msg.get(x.lang, "cancel_none")); return; }
         orders.cancelByCustomer(cust, pending.get().id());
         x.out.add(msg.get(x.lang, "cancel_ok", "no", pending.get().orderNo()));
+    }
+
+    // ------------------------------------------------------------------ tap-to-order (buttons and lists)
+    private static final int PAGE = 9;                                   // WhatsApp lists hold 10 rows: 9 items + one "More items" row
+
+    private record Opt(String label, BigDecimal value, Unit unit, BigDecimal base) {}
+
+    /** The quantities offered for a product. The customer's tap only carries an index into THIS list, never an amount. */
+    private static List<Opt> options(UnitType t) {
+        return switch (t) {
+            case WEIGHT -> List.of(opt("250 g", "250", Unit.G, 250), opt("500 g", "500", Unit.G, 500), opt("750 g", "750", Unit.G, 750), opt("1 kg", "1", Unit.KG, 1000),
+                    opt("1.5 kg", "1.5", Unit.KG, 1500), opt("2 kg", "2", Unit.KG, 2000), opt("3 kg", "3", Unit.KG, 3000), opt("5 kg", "5", Unit.KG, 5000));
+            case VOLUME -> List.of(opt("250 ml", "250", Unit.ML, 250), opt("500 ml", "500", Unit.ML, 500), opt("1 litre", "1", Unit.L, 1000), opt("2 litres", "2", Unit.L, 2000));
+            case COUNT -> List.of(opt("1 piece", "1", Unit.PIECE, 1), opt("2 pieces", "2", Unit.PIECE, 2), opt("3 pieces", "3", Unit.PIECE, 3), opt("4 pieces", "4", Unit.PIECE, 4),
+                    opt("6 pieces", "6", Unit.PIECE, 6), opt("12 pieces", "12", Unit.PIECE, 12));
+        };
+    }
+    private static Opt opt(String label, String v, Unit u, int base) { return new Opt(label, new BigDecimal(v), u, BigDecimal.valueOf(base)); }
+
+    /** Main menu: one tap per category (buttons if there are two or fewer, otherwise a list) plus the cart. */
+    private void menu(Ctx x) {
+        String body = msg.get(x.lang, "greeting");
+        var cats = catalogue.shopCategories(StoreContext.require());
+        if (cats.isEmpty()) { x.out.add(body); return; }
+        if (cats.size() <= 2) {
+            List<Interactive.Button> bs = new ArrayList<>();
+            for (var c : cats) bs.add(new Interactive.Button("c:" + c.id() + ":0", c.name()));
+            bs.add(new Interactive.Button("m:cart", msg.get(x.lang, "btn_cart")));
+            x.out.add(Interactive.buttons(body, bs));
+            return;
+        }
+        List<Interactive.Row> rows = new ArrayList<>();
+        for (var c : cats.subList(0, Math.min(cats.size(), 9))) rows.add(new Interactive.Row("c:" + c.id() + ":0", c.name(), null));
+        rows.add(new Interactive.Row("m:cart", msg.get(x.lang, "btn_cart"), null));
+        x.out.add(Interactive.list(body, msg.get(x.lang, "lbl_shop"), msg.get(x.lang, "lbl_categories"), rows));
+    }
+
+    /** A tap. Every id is validated here; an id we do not recognise (an old message, or a forged webhook body) just shows the menu. */
+    private void tap(Ctx x, UUID cust, String id, String wamid) {
+        try {
+            String[] p = id.split(":");
+            switch (p[0]) {
+                case "c" -> { if (p.length == 3) { categoryPage(x, UUID.fromString(p[1]), Integer.parseInt(p[2])); return; } }
+                case "p" -> { if (p.length == 2) { askQuantity(x, UUID.fromString(p[1])); return; } }
+                case "q" -> { if (p.length == 3) { pickQuantity(x, cust, UUID.fromString(p[1]), Integer.parseInt(p[2])); return; } }
+                case "m" -> { if (p.length == 2) switch (p[1]) {
+                    case "menu" -> { reset(x); menu(x); return; }
+                    case "cart" -> { showCart(x, cust); return; }
+                    case "checkout" -> { startCheckout(x, cust); return; }
+                    case "clear" -> { carts.clear(cust); reset(x); x.out.add(msg.get(x.lang, "cart_cleared")); menu(x); return; }
+                    default -> { }
+                } }
+                case "f" -> { if (p.length == 2 && fulfilmentTap(x, cust, p[1], wamid)) return; }
+                default -> { }
+            }
+        } catch (IllegalArgumentException e) { /* malformed id: fall through */ }
+        menu(x);
+    }
+
+    private void categoryPage(Ctx x, UUID category, int page) {
+        UUID store = StoreContext.require();
+        if (page < 0 || page > 200) { menu(x); return; }
+        var cat = catalogue.shopCategories(store).stream().filter(c -> c.id().equals(category)).findFirst();
+        if (cat.isEmpty()) { menu(x); return; }
+        var items = catalogue.shopCategoryPage(store, category, x.lang, page * PAGE, PAGE + 1);
+        if (items.isEmpty()) { x.out.add(msg.get(x.lang, "category_empty")); menu(x); return; }
+        List<Interactive.Row> rows = new ArrayList<>();
+        for (var p : items.subList(0, Math.min(items.size(), PAGE)))
+            rows.add(new Interactive.Row("p:" + p.id(), p.name(), "Rs " + p.price().toPlainString() + " per " + per(p)));
+        if (items.size() > PAGE) rows.add(new Interactive.Row("c:" + category + ":" + (page + 1), msg.get(x.lang, "lbl_more_items"), null));
+        x.out.add(Interactive.list(msg.get(x.lang, "pick_items"), msg.get(x.lang, "lbl_see_items"), cat.get().name(), rows));
+    }
+
+    private void askQuantity(Ctx x, UUID productId) {
+        var p = catalogue.shopProducts(StoreContext.require(), List.of(productId), x.lang);
+        if (p.isEmpty()) { x.out.add(msg.get(x.lang, "unknown")); menu(x); return; }
+        var item = p.get(0);
+        List<Interactive.Row> rows = new ArrayList<>();
+        int i = 0;
+        for (Opt o : options(item.unitType())) {
+            BigDecimal est = item.price().multiply(o.base()).divide(item.priceUnitQty(), 2, RoundingMode.HALF_UP);
+            rows.add(new Interactive.Row("q:" + item.id() + ":" + i++, o.label(), "Rs " + est.toPlainString()));
+        }
+        x.out.add(Interactive.list(msg.get(x.lang, "pick_qty", "name", item.name(), "price", item.price().toPlainString(), "per", per(item)),
+                msg.get(x.lang, "lbl_choose_qty"), msg.get(x.lang, "lbl_quantity"), rows));
+    }
+
+    private void pickQuantity(Ctx x, UUID cust, UUID productId, int index) {
+        var p = catalogue.shopProducts(StoreContext.require(), List.of(productId), x.lang);
+        if (p.isEmpty()) { x.out.add(msg.get(x.lang, "unknown")); menu(x); return; }
+        var item = p.get(0);
+        var opts = options(item.unitType());
+        if (index < 0 || index >= opts.size()) { menu(x); return; }
+        Opt o = opts.get(index);
+        addToCart(x, cust, item.id(), item.name(), item.unitType(), o.value(), o.unit());
+    }
+
+    private boolean fulfilmentTap(Ctx x, UUID cust, String what, String wamid) {
+        switch (what) {
+            case "pickup" -> {
+                if (carts.view(cust).lines().isEmpty()) { x.out.add(msg.get(x.lang, "cart_empty")); return true; }
+                place(x, cust, "PICKUP", null, wamid); return true;
+            }
+            case "delivery" -> {
+                if (carts.view(cust).lines().isEmpty()) { x.out.add(msg.get(x.lang, "cart_empty")); return true; }
+                askDelivery(x); return true;
+            }
+            case "place" -> { placePinned(x, cust, wamid); return true; }
+            case "cancel" -> { reset(x); x.out.add(msg.get(x.lang, "checkout_cancelled")); menu(x); return true; }
+            default -> { return false; }
+        }
+    }
+
+    // ------------------------------------------------------------------ delivery by location pin
+    private void askDelivery(Ctx x) {
+        x.state = "AWAITING_ADDRESS";
+        if (!delivery.enabled()) { x.out.add(msg.get(x.lang, "ask_address")); return; }
+        x.out.add(Interactive.locationRequest(msg.get(x.lang, "ask_location", "free", delivery.freeKm().stripTrailingZeros().toPlainString(),
+                "per", delivery.perKm().stripTrailingZeros().toPlainString(), "max", delivery.maxKm().stripTrailingZeros().toPlainString())));
+    }
+
+    private void location(Ctx x, UUID cust, String latLon, String wamid) {
+        if (!"AWAITING_ADDRESS".equals(x.state) && !"CONFIRM_DELIVERY".equals(x.state)) { x.out.add(msg.get(x.lang, "location_not_now")); return; }
+        double[] ll = parseLatLon(latLon);
+        if (ll == null || !DeliveryPolicy.valid(ll[0], ll[1])) { x.out.add(msg.get(x.lang, "location_bad")); return; }
+        if (!delivery.enabled()) { x.out.add(msg.get(x.lang, "ask_address")); return; }
+        var q = delivery.quote(ll[0], ll[1]);
+        if (q.isEmpty()) { x.out.add(msg.get(x.lang, "location_out_of_range", "max", delivery.maxKm().stripTrailingZeros().toPlainString())); return; }
+        var keep = new HashMap<String, Object>();
+        if (x.data != null) for (String k : List.of("coupon", "points")) if (x.data.containsKey(k)) keep.put(k, x.data.get(k));
+        keep.put("lat", Double.toString(ll[0])); keep.put("lon", Double.toString(ll[1]));
+        x.data = keep;
+        x.state = "CONFIRM_DELIVERY";
+        confirmDelivery(x, cust, q.get(), null);
+    }
+
+    private void confirmDelivery(Ctx x, UUID cust, DeliveryPolicy.Quote q, String noted) {
+        BigDecimal fee = q.fee();
+        String feeText = fee.signum() == 0 ? "FREE" : "Rs " + fee.toPlainString();
+        String body = msg.get(x.lang, "delivery_quote", "km", q.distanceKm().toPlainString(), "subtotal", carts.view(cust).subtotal().toPlainString(), "fee", feeText);
+        if (noted != null) body = msg.get(x.lang, "delivery_note_ack", "note", noted) + "\n" + body;
+        x.out.add(Interactive.buttons(body, List.of(new Interactive.Button("f:place", msg.get(x.lang, "btn_place")), new Interactive.Button("f:pickup", msg.get(x.lang, "btn_pickup")),
+                new Interactive.Button("f:cancel", msg.get(x.lang, "btn_cancel")))));
+    }
+
+    /** Free text after the pin is a landmark / house number for the delivery person. It is only ever shown as plain text. */
+    private void deliveryNote(Ctx x, UUID cust, String text) {
+        double[] ll = parseLatLon(x.data == null ? null : x.data.get("lat") + "," + x.data.get("lon"));
+        if (ll == null) { x.out.add(msg.get(x.lang, "confirm_expired")); askDelivery(x); return; }
+        String note = clip200(text.strip());
+        x.data.put("note", note);
+        confirmDelivery(x, cust, delivery.quote(ll[0], ll[1]).orElseThrow(() -> ApiException.conflict("NOT_DELIVERABLE", "That location is outside our delivery area.")), note);
+    }
+
+    private void placePinned(Ctx x, UUID cust, String wamid) {
+        double[] ll = parseLatLon(x.data == null || !"CONFIRM_DELIVERY".equals(x.state) ? null : x.data.get("lat") + "," + x.data.get("lon"));
+        if (ll == null || !DeliveryPolicy.valid(ll[0], ll[1])) { x.out.add(msg.get(x.lang, "confirm_expired")); askDelivery(x); return; }
+        String note = x.data.get("note") instanceof String n ? n : null;
+        String text = "Pinned location: https://maps.google.com/?q=" + ll[0] + "," + ll[1] + (note == null || note.isBlank() ? "" : "\nNote: " + note);
+        UUID addr = customers.addPinnedAddress(cust, "Pinned location", text, ll[0], ll[1]);
+        place(x, cust, "DELIVERY", addr, wamid);                                   // the fee is recomputed from the stored pin inside checkout
+    }
+
+    private static double[] parseLatLon(String s) {
+        if (s == null) return null;
+        String[] p = s.split(",");
+        if (p.length != 2) return null;
+        try { return new double[]{Double.parseDouble(p[0].trim()), Double.parseDouble(p[1].trim())}; } catch (NumberFormatException e) { return null; }
     }
 
     // ------------------------------------------------------------------ misc

@@ -40,7 +40,15 @@ public class OutboxService {
             try {
                 Instant last = store.lastInbound(d.conversationId());
                 if (last == null || Duration.between(last, clock.instant()).compareTo(SESSION_WINDOW) > 0) { store.markFailed(d.id(), "OUTSIDE_24H_WINDOW_TEMPLATE_REQUIRED"); continue; }
-                String wamid = client.sendText(customers.phoneForChannel(d.customerId()), d.text());
+                String to = customers.phoneForChannel(d.customerId());
+                String wamid;
+                if (Interactive.is(d.text())) {
+                    try { wamid = client.sendInteractive(to, Interactive.specOf(d.text())); }
+                    catch (WhatsAppClient.SendException e) {
+                        if (e.retryable()) throw e;
+                        wamid = client.sendText(to, Interactive.bodyOf(d.text()));                 // Meta refused the buttons (e.g. an old app): the readable text still goes out
+                    }
+                } else wamid = client.sendText(to, d.text());
                 store.markSent(d.id(), wamid);
             } catch (WhatsAppClient.SendException e) {
                 if (!e.retryable() || d.attempts() >= props.maxSendAttempts()) store.markFailed(d.id(), e.getMessage());

@@ -58,7 +58,15 @@ public class WebhookController {
                 String name = text(value.path("contacts").path(0).path("profile").path("name"));
                 for (JsonNode m : value.path("messages")) {
                     String from = text(m.path("from")), id = text(m.path("id")), type = text(m.path("type"));
-                    String body0 = "text".equals(type) ? text(m.path("text").path("body")) : null;
+                    String body0 = switch (type == null ? "" : type) {
+                        case "text" -> text(m.path("text").path("body"));
+                        case "interactive" -> {                                                     // a tap on a button or list row: only the machine id is used
+                            JsonNode i = m.path("interactive");
+                            yield text("button_reply".equals(text(i.path("type"))) ? i.path("button_reply").path("id") : i.path("list_reply").path("id"));
+                        }
+                        case "location" -> locationText(m.path("location"));
+                        default -> null;
+                    };
                     tenants.callInDefaultStore(() -> { inbound.message(from, name, id, type, body0); return null; });
                 }
                 for (JsonNode s : value.path("statuses")) {
@@ -77,6 +85,13 @@ public class WebhookController {
 
     private static boolean constantTimeEquals(String a, String b) {
         return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** "lat,lon" from a shared pin, or null if either coordinate is missing or not a number. Name/address labels sent with the pin are ignored: they are free text from the customer. */
+    private static String locationText(JsonNode loc) {
+        JsonNode la = loc.path("latitude"), lo = loc.path("longitude");
+        if (!la.isNumber() || !lo.isNumber()) return null;
+        return la.asDouble() + "," + lo.asDouble();
     }
 
     private static String text(JsonNode n) { return n == null || n.isMissingNode() || n.isNull() ? null : n.asString(); }
