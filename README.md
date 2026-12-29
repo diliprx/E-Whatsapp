@@ -1,10 +1,10 @@
 # FreshMart Commerce — WhatsApp-first grocery platform
 
-Modular-monolith (Spring Boot 4 / Java 21 / PostgreSQL+pgvector / Redis) for an independent Indian grocery shop.
+Modular-monolith (Spring Boot 4 / Java 26 / PostgreSQL+pgvector / Redis) for an independent Indian grocery shop.
 Design docs: `docs/` (start with `docs/IMPLEMENTATION_STATUS.md`). **Current state: Phase 1 (foundation) — no customer-facing features yet.**
 
 ## Prerequisites
-JDK 21 (Temurin) with `JAVA_HOME` pointing at it (the build enforces Java 21), Docker Desktop with Compose. Maven is provided by `backend/mvnw` (pinned, checksum-verified).
+JDK 26 (Temurin) with `JAVA_HOME` pointing at it (the build enforces Java 26), Docker Desktop with Compose. Maven is provided by `backend/mvnw` (pinned, checksum-verified).
 
 ## Local development
 ```powershell

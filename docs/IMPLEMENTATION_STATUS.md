@@ -380,3 +380,8 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 - **Dashboard:** Customers page, "Privacy..." (download / erase with typed confirmation).
 - **Not done / honest limits:** (1) Which records the law requires you to keep, and for how long (GST/accounts retention, consumer-protection records), is undecided: confirm with your accountant/lawyer before relying on erasure. (2) Customer name/phone may still exist in staff-made backups and in WhatsApp/Meta's own systems, which we cannot erase. (3) No self-service request channel for customers; a request arrives by chat/phone and staff run it. (4) Delivery pincode (6 digits, a coarse area) and order totals are kept. (5) No automatic erasure of inactive customers; no retention for orders, payments or audit logs (kept). (6) `sms_otps` (unmerged SMS branch) will need its own retention rule. (7) Migration number V017 is now taken here; the unmerged SMS branch must renumber its migration before merging.
 
+---
+
+## Java 26 (2026-12-29)
+At the owner's request the build moved from Java 21 to **Java 26** (pom `java.version` and the build-tool rule `[26,27)`, CI `java-version: 26`). Unit and architecture tests (71) pass locally on JDK 26; the integration tests could not run locally because Docker was removed, so they were checked by CI only. **Caveat:** Java 26 is not a long-term-support release and its free updates have ended; Java 25 (LTS) would be the supported choice. The Dockerfile on the unmerged `phase-10-deploy-artifacts` branch still names Java 21 images and must be changed when that branch is merged. Older notes in these docs that say "Java 21" or "JDK 21" describe the earlier setup.
+
