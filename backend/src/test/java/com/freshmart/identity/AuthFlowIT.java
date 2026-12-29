@@ -173,6 +173,8 @@ class AuthFlowIT extends IntegrationTest {
         api.login(u.email(), u.password());
         assertThat(count("SELECT count(*) FROM audit_logs WHERE details::text ILIKE '%Wrong-Password-Leak%' OR details::text LIKE '%" + TestUsers.PASSWORD + "%'")).isZero();
         assertThat(count("SELECT count(*) FROM security_events WHERE details::text ILIKE '%Wrong-Password-Leak%' OR details::text LIKE '%" + TestUsers.PASSWORD + "%'")).isZero();
-        assertThat(count("SELECT count(*) FROM users WHERE password_hash NOT LIKE '$argon2id$%'")).isZero();
+        // Only the account THIS test created: the database is shared, and other tests insert deliberately fake users ('x' hashes) to test tenant isolation.
+        assertThat(count("SELECT count(*) FROM users WHERE id = '" + u.id() + "' AND password_hash NOT LIKE '$argon2id$%'")).isZero();
+        assertThat(count("SELECT count(*) FROM users WHERE id = '" + u.id() + "' AND password_hash LIKE '$argon2id$%'")).isEqualTo(1);
     }
 }
