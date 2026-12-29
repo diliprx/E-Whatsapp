@@ -33,3 +33,13 @@ export type AuditRow = { seq: number; occurred_at: string; actor_label: string |
 export type SecurityEventRow = { id: string; occurred_at: string; event_type: string; severity: string; ip: string | null; details: string | null; request_id: string | null }
 export type CustomerRow = { id: string; maskedPhone: string; language: string; marketingConsent: boolean; status: string }
 export type DeliveryZone = { id: string; name: string; pincodes: string[]; fee: number; minOrder: number | null; freeAbove: number | null; active: boolean }
+
+export type Profit = { revenue: number; cogs: number; grossProfit: number; grossMarginPercent: number | null; writeOffs: number; expenses: number; overShort: number; netProfit: number; unCostedItems: number; note: string | null }
+export type LedgerAccount = { code: string; name: string; type: string; debit: number; credit: number }
+export type LedgerReport = { accounts: LedgerAccount[]; totalDebit: number; totalCredit: number; balanced: boolean }
+export type ValuationLine = { productId: string; sku: string; name: string; onHandBase: number; baseUnit: string; unitCost: number | null; value: number; costed: boolean }
+export type Valuation = { lines: ValuationLine[]; physicalValue: number; ledgerInventoryBalance: number; variance: number; unCostedProducts: number }
+export type Expense = { id: string; category: string; amount: number; paidVia: string; expenseDate: string; description: string; receiptRef: string | null; voided: boolean; createdAt: string }
+export type Supplier = { id: string; name: string; contactName: string | null; phone: string | null; notes: string | null; active: boolean }
+export type Purchase = { id: string; type: string; supplierId: string | null; paidVia: string | null; invoiceNo: string | null; purchaseDate: string; total: number; voided: boolean; createdAt: string }
+export type Reconciliation = { id: string; account: string; asOf: string; statementBalance: number; ledgerBalance: number; difference: number; status: string; note: string | null; adjustmentPosted: boolean; createdAt: string }

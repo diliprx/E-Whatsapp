@@ -43,10 +43,11 @@ describe('staff page', () => {
     await waitFor(() => expect(r.backend.last('POST', '/api/v1/admin/users')?.body).toEqual({ email: 'mani@example.test', displayName: 'Mani', temporaryPassword: 'short-long-enough-1', roles: ['DELIVERY_STAFF'] }))
   })
 
-  it('shows the stale-step-up refusal instead of failing silently', async () => {
-    renderPage(<UsersPage />, { permissions: ['USER_VIEW', 'USER_MANAGE'], routes: { 'GET /api/v1/admin/users': { body: staff }, 'POST /api/v1/admin/users/u2/disable': problem(403, 'FORBIDDEN', 'Access denied') } })
+  it('asks for a fresh authenticator code when the server says the last check is too old', async () => {
+    renderPage(<UsersPage />, { permissions: ['USER_VIEW', 'USER_MANAGE'], routes: { 'GET /api/v1/admin/users': { body: staff }, 'POST /api/v1/admin/users/u2/disable': problem(403, 'FORBIDDEN', 'Access denied'),
+      'POST /api/v1/auth/otp/send': problem(409, 'SMS_NOT_ENABLED', 'SMS codes are not enabled') } })
     await userEvent.click(await screen.findByRole('button', { name: 'Disable' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Access denied')
+    expect(await screen.findByText("Confirm it's you")).toBeInTheDocument()
   })
 })
 

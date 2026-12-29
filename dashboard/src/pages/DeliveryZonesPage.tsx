@@ -49,7 +49,7 @@ function ZoneDialog({ zone, onClose, onDone }: { zone: DeliveryZone | null; onCl
     e.preventDefault(); setBusy(true); setError(null)
     try {
       const body = { name: name.trim(), pincodes: list, fee: feeN, minOrder: minN, freeAbove: freeN, active }
-      await api(zone ? `/api/v1/admin/delivery-zones/${zone.id}` : '/api/v1/admin/delivery-zones', { method: zone ? 'PUT' : 'POST', body }); onDone()
+      await api(zone ? `/api/v1/admin/delivery-zones/${zone.id}` : '/api/v1/admin/delivery-zones', { method: zone ? 'PUT' : 'POST', sensitive: true, body }); onDone()
     } catch (err) { setError(err); setBusy(false) }
   }
   return (

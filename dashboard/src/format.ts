@@ -30,3 +30,9 @@ export function parseAmount(s: string): number | null {
   const n = Number(t)
   return n > 0 ? n : null
 }
+
+/** Today in the shop's time zone as yyyy-mm-dd (what a date input and the reports API use). */
+export function today(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+export const monthStart = (now: Date = new Date()) => today(now).slice(0, 8) + '01'

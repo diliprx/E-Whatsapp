@@ -349,3 +349,12 @@ Real sign-in -> forced password change -> MFA enrolment with a real TOTP (recove
 - **Delivery zones:** list/add/edit pincode zones (6-digit validation, fee, minimum order, free-above, on/off).
 - **Not done:** staff phone numbers (only exist on the unmerged SMS branch), audit filters and export, customer detail/orders history, erasure requests (Phase 9), distance-pricing settings editor (still env-only).
 
+### Phase 8e, part 2: finance pages (2026-12-29)
+53 dashboard tests (all green), build OK, `npm audit` 0 vulnerabilities. Backend unchanged. Staff, delivery-zone, expense/purchase cancellation and cash/bank checks use the fresh-code prompt (`sensitive`).
+- **Finance:** profit (from/to), ledger/trial balance with a loud "debits and credits do NOT match" flag, stock value vs books. Every number comes from the server; un-costed sales/stock raise a visible warning.
+- **Expenses:** list, record (validated 2-decimal amount, cash/bank, date not in the future), cancel with a written reason (never edit/delete).
+- **Purchases and suppliers:** list, record a multi-line purchase or opening stock (stock and weighted-average cost are worked out by the server), cancel with reason (server refuses if the stock was sold), supplier add/edit.
+- **Cash and bank check:** list and record a counted/statement balance against the books, optional over/short adjustment.
+- **Not done:** CSV/PDF export, GST return summary, supplier payments/credit, bank statement import, partial refunds UI, a date filter on expenses/purchases lists, product picker beyond the first 100 products.
+- **Not verified:** none of these pages has been clicked through in a real browser against a running backend yet.
+

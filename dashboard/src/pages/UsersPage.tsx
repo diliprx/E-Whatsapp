@@ -19,7 +19,7 @@ export function UsersPage() {
 
   async function act(path: string, text: string) {
     setNote(null); setDone('')
-    try { await api(path, { method: 'POST' }); setDone(text); void reload(true) } catch (e) { setNote(e) }
+    try { await api(path, { method: 'POST', sensitive: true }); setDone(text); void reload(true) } catch (e) { setNote(e) }
   }
 
   return (
@@ -78,7 +78,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
   const ok = /^\S+@\S+\.\S+$/.test(email) && name.trim().length > 1 && pw.length >= 12 && roles.length > 0
   async function go(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(null)
-    try { await api('/api/v1/admin/users', { method: 'POST', body: { email: email.trim(), displayName: name.trim(), temporaryPassword: pw, roles } }); onDone() } catch (err) { setError(err); setBusy(false) }
+    try { await api('/api/v1/admin/users', { method: 'POST', sensitive: true, body: { email: email.trim(), displayName: name.trim(), temporaryPassword: pw, roles } }); onDone() } catch (err) { setError(err); setBusy(false) }
   }
   return (
     <Modal title="Add staff member" onClose={onClose}>
@@ -99,7 +99,7 @@ function RolesDialog({ user, onClose, onDone }: { user: StaffUser; onClose: () =
   const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null)
   async function go(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(null)
-    try { await api(`/api/v1/admin/users/${user.id}/roles`, { method: 'PUT', body: { roles } }); onDone() } catch (err) { setError(err); setBusy(false) }
+    try { await api(`/api/v1/admin/users/${user.id}/roles`, { method: 'PUT', sensitive: true, body: { roles } }); onDone() } catch (err) { setError(err); setBusy(false) }
   }
   return (
     <Modal title={`Roles: ${user.displayName}`} onClose={onClose}>
@@ -116,7 +116,7 @@ function PasswordDialog({ user, onClose, onDone }: { user: StaffUser; onClose: (
   const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null)
   async function go(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(null)
-    try { await api(`/api/v1/admin/users/${user.id}/reset-password`, { method: 'POST', body: { temporaryPassword: pw } }); onDone() } catch (err) { setError(err); setBusy(false) }
+    try { await api(`/api/v1/admin/users/${user.id}/reset-password`, { method: 'POST', sensitive: true, body: { temporaryPassword: pw } }); onDone() } catch (err) { setError(err); setBusy(false) }
   }
   return (
     <Modal title={`Reset password: ${user.displayName}`} onClose={onClose}>
