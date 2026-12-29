@@ -120,7 +120,10 @@ MANAGER changes prices, stock and orders, so `V007` sets `roles.mfa_required = t
 - **Fulfilment APIs** (`/api/v1/admin`): orders list/detail/status/cancel/assign; `deliveries/mine`, `deliveries/{id}`, `deliveries/{id}/status` (delivery staff see and update only orders assigned to them; others get 404); delivery-zone CRUD (`PRICE_UPDATE` + MFA); customers list (masked phone, exact-number search only).
 - **OrderExpiryJob** (30 s, per store) expires unpaid orders and frees stock.
 
-### Tests added (+26)
+### Search quality (measured, `SearchQualityIT`)
+Golden set of 23 customer-style queries over 15 products (typos, swapped/dropped letters, Tamil script and its misspellings, staff aliases and alias typos): **recall@3 = 1.00 (23/23)**, and **0 false positives** on 7 unrelated queries (English and Tamil). A first run scored 0.87 and exposed one-letter errors in short words ("tomto", "onoin", "suger"); word-level edit-distance matching (`EditDistance`, a third ranking leg) fixed it. This is a small hand-made set: grow it from real `search_misses` before trusting it on real customers.
+
+### Tests added (+26 original, +5 quality/edit-distance)
 `PricingEngineTest` 8 golden cases (hand-computed), `OrderFlowIT` 18: snapshot immune to later price change, idempotency, all-or-nothing stock failure and gapless numbering, 10 concurrent buyers for 3 units (exactly 3 win), confirm-vs-cancel race x8 (exactly one winner, stock consistent), expiry, late payment refused, delivery zone/fee/minimum/free threshold, address ownership, full delivery lifecycle with role boundaries, DB tamper refusal, PII encrypted at rest and masked.
 
 ### Honest gaps
@@ -214,7 +217,7 @@ Handshake; unsigned/bad/foreign-body signatures rejected with nothing stored; en
 
 ## Phase 6 - Search and advisory-AI boundary (2026-12-29)
 
-**224/224 tests green (`./mvnw clean verify`: 52 unit/arch + 172 IT).** No external AI service, API key or paid service is used or connected.
+**229/229 tests green (`./mvnw clean verify`: 54 unit/arch + 175 IT).** No external AI service, API key or paid service is used or connected.
 
 ### Delivered
 - **V014:** `product_search_docs` (pgvector `vector(256)`, HNSW cosine index, FORCE RLS, derived/rebuildable) and `search_misses`.
@@ -225,13 +228,16 @@ Handshake; unsigned/bad/foreign-body signatures rejected with nothing stored; en
 - **Search misses:** unmatched customer queries are counted (no customer id; phone-like/e-mail-like text never stored) and listed for staff (`/admin/search/misses`) so they can add aliases.
 - **Advisory AI boundary** (`ai` package): `Advisor` port with a default that is OFF and sends nothing. A suggestion can only be an intent from a fixed list plus a short plain-text search phrase; there is no field for price/stock/payment. `AdvisorGuard` re-validates everything the model returns (rejects URLs, markup, instructions, odd characters), swallows model errors, and `Redactor` strips phone/long numbers, e-mails, links and pincodes before text could leave. The advisor is only consulted after exact and fuzzy search both fail. Its suggested phrase goes back through server search and customer confirmation.
 
-### Tests added (+26)
+### Search quality (measured, `SearchQualityIT`)
+Golden set of 23 customer-style queries over 15 products (typos, swapped/dropped letters, Tamil script and its misspellings, staff aliases and alias typos): **recall@3 = 1.00 (23/23)**, and **0 false positives** on 7 unrelated queries (English and Tamil). A first run scored 0.87 and exposed one-letter errors in short words ("tomto", "onoin", "suger"); word-level edit-distance matching (`EditDistance`, a third ranking leg) fixed it. This is a small hand-made set: grow it from real `search_misses` before trusting it on real customers.
+
+### Tests added (+26 original, +5 quality/edit-distance)
 Embedder (4), guard/redactor/type-shape (6), `SearchIT` (10), `AdvisorIT` (4, with a hostile model double), 4 architecture rules (ai isolation, search isolation, ...).
 
 ### NOT done / limitations
 - **The embedder is not semantic.** It will not know that "thakkali" means tomato or that "toor dal" relates to "pigeon pea". That knowledge comes from staff-added aliases (the misses list exists for this). A multilingual neural embedding model (local ONNX or an API) is a possible later upgrade and needs your approval, and if external, a DPDP review.
 - **No real LLM is connected.** `NoAdvisor` is the only implementation. Wiring a real model needs an API key (outside git), your explicit approval of cost and of sending redacted customer text to a third party, and a prompt-injection test pass against that model. Tests use a double.
 - **No transliteration engine** (Tanglish/Hinglish to native script) and no voice/image input.
-- Lexical ranking scans all active products per query (fine for thousands; an indexed trigram strategy is needed for tens of thousands).
+- Search reads every active product's searchable words per query (fine for thousands of products; needs an indexed or cached strategy for tens of thousands).
 - Staff-facing search preview and misses have no UI until Phase 8.
 - AI evaluation harness / accuracy metrics are not built (nothing to evaluate without a model).

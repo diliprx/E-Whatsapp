@@ -18,7 +18,7 @@ public class SearchService {
     public enum Confidence { EXACT, LIKELY }
     public record Hit(UUID productId, double score, Confidence confidence, String via) {}
 
-    static final double EXACT_SIM = 0.99, LIKELY_TEXT = 0.45, LIKELY_COSINE = 0.62, MIN_TEXT = 0.30;
+    static final double EXACT_SIM = 0.99, LIKELY_TEXT = 0.45, LIKELY_COSINE = 0.62, LIKELY_FUZZY = 0.60, MIN_TEXT = 0.30;
     private static final int K = 60, CANDIDATES = 20;
 
     private final JdbcClient jdbc;
@@ -31,6 +31,13 @@ public class SearchService {
 
     @Transactional(readOnly = true)
     public List<Hit> search(UUID store, String query, int limit) {
+        List<Hit> all = rankAll(store, query);
+        return all.subList(0, Math.min(all.size(), Math.max(1, Math.min(limit, 10))));
+    }
+
+    /** Every hit, best first (callers normally want {@link #search}). Package-visible for the quality evaluation. */
+    @Transactional(readOnly = true)
+    List<Hit> rankAll(UUID store, String query) {
         String q = SearchText.normalize(query);
         if (q.length() < 2 || q.length() > 80) return List.of();
 
@@ -57,19 +64,30 @@ public class SearchService {
                     .query((rs, i) -> new Cand((UUID) rs.getObject(1), rs.getDouble(2))).list();
         }
 
-        Map<UUID, double[]> fused = new LinkedHashMap<>();           // [rrf, textSim, cosine]
-        for (int i = 0; i < text.size(); i++) { var f = fused.computeIfAbsent(text.get(i).id(), k -> new double[3]); f[0] += 1.0 / (K + i + 1); f[1] = text.get(i).sim(); }
-        for (int i = 0; i < vec.size(); i++) { var f = fused.computeIfAbsent(vec.get(i).id(), k -> new double[3]); f[0] += 1.0 / (K + i + 1); f[2] = vec.get(i).sim(); }
+        // Word-level edit-distance matching (dropped / swapped / wrong letters). Reads the active catalogue's searchable words; fine for thousands of products.
+        List<Cand> fuzzy = jdbc.sql("""
+                SELECT p.id, concat_ws(' ', lower(p.name),
+                       (SELECT string_agg(a.alias_norm, ' ') FROM product_aliases a WHERE a.product_id = p.id AND a.store_id = p.store_id),
+                       (SELECT string_agg(lower(t.name), ' ') FROM product_translations t WHERE t.product_id = p.id AND t.store_id = p.store_id))
+                FROM products p WHERE p.store_id = :s AND p.active""").param("s", store)
+                .query((rs, i) -> new Cand((UUID) rs.getObject(1), EditDistance.fuzzy(q, SearchText.normalize(rs.getString(2))))).list().stream()
+                .filter(c -> c.sim() > 0).sorted(Comparator.comparingDouble(Cand::sim).reversed().thenComparing(Cand::id)).limit(CANDIDATES).toList();
+
+        Map<UUID, double[]> fused = new LinkedHashMap<>();           // [rrf, textSim, cosine, fuzzy]
+        for (int i = 0; i < text.size(); i++) { var f = fused.computeIfAbsent(text.get(i).id(), k -> new double[4]); f[0] += 1.0 / (K + i + 1); f[1] = text.get(i).sim(); }
+        for (int i = 0; i < vec.size(); i++) { var f = fused.computeIfAbsent(vec.get(i).id(), k -> new double[4]); f[0] += 1.0 / (K + i + 1); f[2] = vec.get(i).sim(); }
+
+        for (int i = 0; i < fuzzy.size(); i++) { var f = fused.computeIfAbsent(fuzzy.get(i).id(), k -> new double[4]); f[0] += 1.0 / (K + i + 1); f[3] = fuzzy.get(i).sim(); }
 
         List<Hit> hits = new ArrayList<>();
         for (var e : fused.entrySet()) {
             double[] f = e.getValue();
-            Confidence c = f[1] >= EXACT_SIM ? Confidence.EXACT : (f[1] >= LIKELY_TEXT || f[2] >= LIKELY_COSINE) ? Confidence.LIKELY : null;
+            Confidence c = f[1] >= EXACT_SIM ? Confidence.EXACT : (f[1] >= LIKELY_TEXT || f[2] >= LIKELY_COSINE || f[3] >= LIKELY_FUZZY) ? Confidence.LIKELY : null;
             if (c == null) continue;                                  // weak matches are not offered at all
-            hits.add(new Hit(e.getKey(), f[0] + (c == Confidence.EXACT ? 1.0 : 0), c, f[1] > 0 && f[2] > 0 ? "text+vector" : f[1] > 0 ? "text" : "vector"));
+            hits.add(new Hit(e.getKey(), f[0] + (c == Confidence.EXACT ? 1.0 : 0), c, f[1] > 0 && f[2] > 0 ? "text+vector" : f[1] > 0 ? "text" : f[3] > 0 ? "edit-distance" : "vector"));
         }
         hits.sort(Comparator.comparingDouble(Hit::score).reversed().thenComparing(Hit::productId));
-        return hits.subList(0, Math.min(hits.size(), Math.max(1, Math.min(limit, 10))));
+        return hits;
     }
 
     // ------------------------------------------------------------------ misses

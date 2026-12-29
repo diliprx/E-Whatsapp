@@ -130,7 +130,7 @@ class SearchIT extends IntegrationTest {
 
     // ---------------------------------------------------------------- misses
     @Test void missesAreCountedWithoutPersonalDataAndManageable() throws Exception {
-        String q = "zzmissing" + Long.toString(System.nanoTime(), 36);
+        String q = "zzmissing" + Long.toString(System.nanoTime(), 36).replaceAll("[0-9]", "x");
         in(() -> { search.recordMiss(store, q); search.recordMiss(store, q.toUpperCase()); search.recordMiss(store, "call 9876543210 now"); search.recordMiss(store, "me@example.com"); return null; });
         var list = in(() -> search.misses(store, false, 200));
         var mine = list.stream().filter(m -> m.query().equals(q)).findFirst().orElseThrow();
@@ -185,7 +185,7 @@ class SearchIT extends IntegrationTest {
     @Test void unmatchedChatQueriesBecomeMissesForStaff() throws Exception {
         phone = "9" + String.format("%09d", Math.abs(System.nanoTime()) % 1_000_000_000L);
         wa = "91" + phone;
-        String q = "qqzz" + Long.toString(System.nanoTime(), 36);
+        String q = "qqzz" + Long.toString(System.nanoTime(), 36).replaceAll("[0-9]", "x");
         say(q);
         assertThat(lastReply()).contains("could not find");
         assertThat(in(() -> search.misses(store, false, 200)).stream().anyMatch(m -> m.query().equals(q))).isTrue();
