@@ -94,6 +94,10 @@ app:
     owner-password: ${BOOTSTRAP_OWNER_PASSWORD:}
   openapi:
     enabled: false
+  loyalty:                                     # tunable by the shop; defaults shown
+    rupees-per-point: ${LOYALTY_RUPEES_PER_POINT:100}   # 1 point earned per this many rupees of goods paid
+    point-value: ${LOYALTY_POINT_VALUE:1.00}            # rupees one point is worth when redeemed
+    max-redeem-percent: ${LOYALTY_MAX_REDEEM_PERCENT:20}   # at most this % of an order can be paid with points (0-50)
   whatsapp:                                    # all values come from the environment; empty = integration disabled (nothing is sent, webhooks are refused)
     verify-token: ${WHATSAPP_VERIFY_TOKEN:}
     app-secret: ${WHATSAPP_APP_SECRET:}

@@ -14,7 +14,7 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | 8 | Server-side cart & checkout | cart, order | 3 | planned | Not started |
 | 9 | Manual UPI payment; only authorised staff verify | payment, reconciliation | 4 | **Foundations**: `MigrationIT.paymentVerificationAndRefundPermissionsAreTightlyHeld`, `RbacMatrixIT.paymentVerificationNeedsFreshMfaStepUp` (test-only probe endpoint) | Authorisation model + MFA step-up done; **payment module not started** |
 | 10 | Sales, expenses, ledger, reports | finance, expense, analytics | 4 | planned | Not started |
-| 11 | Coupons, loyalty | coupon, loyalty | 7 | planned | Not started |
+| 11 | Coupons, loyalty | coupon, loyalty | 7 | partial | Coupons, points, consent done and tested; campaign sending not done |
 | 12 | Delivery & pickup | fulfilment, delivery | 3,8 | planned (`DELIVERY_*_ASSIGNED` permissions seeded) | Not started |
 | 13 | DB schema | db/migration | 1–7 | `MigrationIT` (8): validate, roles, grants, RLS, no floats, seed | **Phase 1 subset done**: stores, roles, permissions, role_permissions, users, user_roles, user_mfa, user_recovery_codes, admin_sessions, login_attempts, audit_logs, security_events (V001–V006). Remaining tables in later phases |
 | 14 | Security controls | security, identity, audit | 1–9 | `AuthFlowIT` (13), `RbacMatrixIT` (5), `UserAdminIT` (8), `EdgeSecurityIT` (9), `RateLimitIT`, `AuditChainIT` (6), `FieldCipherTest`, `TotpServiceTest`, `PasswordPolicyTest`, `BootstrapOwnerIT` | **Phase 1 subset done** (authn, MFA, RBAC, sessions, CSRF, headers, CORS, rate limit, audit chain, field encryption, actuator lockdown). Webhook, upload, export controls: later phases |
@@ -81,7 +81,7 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Delivery zones/fees staff-controlled | `DeliveryZoneService` (PRICE_UPDATE + MFA) | `deliveryFeeZoneAndAddressOwnership`, `freeDeliveryAboveThresholdAndMinimumOrder` |
 | Delivery staff see only own deliveries | `deliveries/*` endpoints | `deliveryLifecycleWithRoleBoundaries` |
 | Customer PII encrypted/minimised (DPDP) | `CustomerService`, AES-GCM + HMAC lookup | `customerPiiEncryptedMaskedAndNormalised` |
-| Payment verification, refunds, coupons/loyalty, invoices | - | **Not implemented** (Phase 4+) |
+| Invoices, partial refunds, campaign sending | - | **Not implemented** |
 | Customer erasure/export | - | **Not implemented** |
 
 ---
@@ -153,3 +153,17 @@ Maps each section of the master prompt to module(s), phase and verification. `St
 | Fuzzy never auto-adds | confirm step | `aMisspeltItemInChatGetsSuggestions...` |
 | Vernacular coverage | aliases + miss list | `missesAreCountedWithoutPersonalData...` (semantic model **not** built) |
 | LLM integration, accuracy evaluation | - | **Not implemented** |
+
+## Phase 7 additions (2026-12-29)
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Server-side discount maths | `PricingEngine` allocation + `PromotionService` | `DiscountPricingTest`, `percentCouponWithCapDiscounts...` |
+| Books see the discounted sale | order subtotal is net of discount | `theBooksSeeTheDiscountedSaleNotTheListPrice` |
+| Coupon limits cannot be exceeded | row lock at checkout | `aSingleUseCouponCannotBeWonTwiceByConcurrentCheckouts`, `perCustomerAndTotalLimitsAreEnforced` |
+| Coupon terms immutable | `coupons_guard` trigger | `percentAboveNinetyAndBadTerms...` |
+| Points cannot be overspent or double-earned | CHECK balance >= 0, unique ledger index, append-only | `pointsAreSpentRestoredAndEarned...`, `pointsAreEarnedOnlyOnce...` |
+| Staff points adjustment controlled | `COUPON_MANAGE` + fresh MFA + reason + audit | `adjustmentsNeedAReason...`, `couponAdminIsLimited...` |
+| Marketing consent explicit, withdrawable, audited | `SUBSCRIBE` / `STOP`, audit log | `marketingConsentIsGivenOnlyByTheCustomer...` |
+| Promotions isolated from stock/money/chat | ArchUnit | `orders_depend_on_promotions_only_through_the_port`, `promotions_never_touch_stock_money_or_chat` |
+

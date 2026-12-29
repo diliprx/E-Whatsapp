@@ -144,6 +144,13 @@ public class CustomerService {
         audit.record(null, "customer:" + customerId, "MARKETING_CONSENT_WITHDRAWN", "customer", customerId.toString(), Map.of());
     }
 
+    /** The customer themselves sent SUBSCRIBE: an affirmative act, recorded in the audit log. Never set by staff or by default. */
+    @Transactional
+    public void grantMarketingConsent(UUID customerId) {
+        jdbc.sql("UPDATE customers SET marketing_consent=true WHERE store_id=:s AND id=:id").param("s", StoreContext.require()).param("id", customerId).update();
+        audit.record(null, "customer:" + customerId, "MARKETING_CONSENT_GRANTED", "customer", customerId.toString(), Map.of("channel", "whatsapp"));
+    }
+
     @Transactional(readOnly = true)
     public Optional<UUID> latestAddressId(UUID customerId) {
         return jdbc.sql("SELECT id FROM customer_addresses WHERE store_id=:s AND customer_id=:c AND NOT removed ORDER BY created_at DESC LIMIT 1")

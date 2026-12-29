@@ -66,6 +66,14 @@ class ArchitectureTest {
                     .andShould().notHaveRawType(Double.class).andShould().notHaveRawType(Float.class);
 
     /** Nothing but the payment module (after staff verification) may turn an unpaid order into a paid one. */
+    /** Orders ask a port ("what discount applies?"); they must not know that coupons or loyalty exist. */
+    @ArchTest static final ArchRule orders_depend_on_promotions_only_through_the_port =
+            noClasses().that().resideInAPackage("..orders..").should().dependOnClassesThat().resideInAPackage("..promotion..");
+
+    /** Promotions price and bookkeep; they never move stock, take payments, post to the books or talk to customers. */
+    @ArchTest static final ArchRule promotions_never_touch_stock_money_or_chat =
+            noClasses().that().resideInAPackage("..promotion..").should().dependOnClassesThat().resideInAnyPackage("..inventory..", "..payment..", "..finance..", "..expense..", "..purchasing..", "..whatsapp..", "..search..", "..ai..");
+
     @ArchTest static final ArchRule only_payment_module_confirms_orders =
             noClasses().that().resideOutsideOfPackages("..payment..", "..orders..")
                     .should().callMethod(com.freshmart.orders.OrderService.class, "confirmPayment", UUID.class, String.class);

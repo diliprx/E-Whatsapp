@@ -241,3 +241,34 @@ Embedder (4), guard/redactor/type-shape (6), `SearchIT` (10), `AdvisorIT` (4, wi
 - Search reads every active product's searchable words per query (fine for thousands of products; needs an indexed or cached strategy for tens of thousands).
 - Staff-facing search preview and misses have no UI until Phase 8.
 - AI evaluation harness / accuracy metrics are not built (nothing to evaluate without a model).
+
+---
+
+## Phase 7 - Coupons, loyalty points, marketing consent (2026-12-29)
+
+**Status: implemented and tested locally. 251 tests green (`./mvnw clean verify`: 62 unit/arch + 189 IT).** Campaign SENDING is not implemented (see below). Nothing was sent to Meta.
+
+### Delivered
+- **Discount model (migration V015, unapplied before this phase):** `orders.discount_total`, derived `list_subtotal`, `order_items.line_discount`. `orders.subtotal` stays "goods the customer actually pays for", so `total = subtotal + delivery_fee`, the sales ledger entry, GST and COGS/margin reports all see the real discounted sale with no changes. Discount is frozen with the order (the order trigger now also protects it).
+- **`PricingEngine` discount allocation:** discount spread over lines in proportion to value (HALF_UP, rounding remainder to the largest line, shares always add up exactly), GST recomputed on what is paid, minimum-order and free-delivery tests use the value BEFORE discount, customer always pays at least Re 1 for goods.
+- **`DiscountPolicy` port** in `orders`; the `promotion` module implements it. `orders` cannot see coupons or loyalty (ArchUnit).
+- **Coupons:** PERCENT (max 90%) or FLAT; min order, max discount, validity window, total limit, per-customer limit, first-order-only. Terms are immutable after creation (DB trigger); only on/off changes. Checkout locks the coupon row, so concurrent checkouts cannot exceed a limit (tested with 4 racing customers on a 1-use coupon). Lifecycle: RESERVED at checkout, CONFIRMED on verified payment, RELEASED on cancel/expiry (the use comes back).
+- **Loyalty points:** 1 point per Rs 100 paid for goods (after discount), earned only when the order is delivered/collected; 1 point = Rs 1; at most 20% of an order can be paid with points (all configurable: `app.loyalty.*`). Points are deducted at checkout, restored if the order is cancelled/expires. Append-only ledger, balance can never go negative (DB CHECK), earn/redeem/restore each happen at most once per order (unique index).
+- **Staff:** `COUPON_MANAGE` (managers/owner): create coupon (fresh MFA), switch on/off, usage and redemptions; view a customer's points; adjust points (fresh MFA, reason >= 5 chars, +-1000 max, audited, cannot overdraw).
+- **WhatsApp:** `CHECKOUT SAVE10`, `CHECKOUT POINTS`, `CHECKOUT SAVE10 POINTS`; `POINTS` shows balance; the order summary shows the discount. `SUBSCRIBE` opts in to promotions (the customer's own act, audit-logged), `STOP` withdraws. Consent is never assumed or set by staff.
+- `GET /api/v1/admin/marketing/audience` = number of opted-in customers (and `sendingImplemented:false`).
+- Coupon codes: unknown / switched-off / expired / not-yet-valid all return the same message, so codes cannot be probed.
+
+### Tests added (+25): `PromotionIT` (14), `DiscountPricingTest` (6), 2 architecture rules, plus the migration count
+Includes: discounted payment accepted at the discounted amount only; the ledger's sales revenue equals the discounted figure; cancel releases coupon and restores points; per-customer / total / first-order / minimum-order rules; concurrent single-use coupon; frozen terms and append-only ledger enforced by the database; RBAC and stale-MFA refusal; points spent, restored and earned exactly once; consent grant/withdraw with audit.
+
+### NOT done / limitations (be aware)
+- **Campaign sending is NOT implemented.** Broadcasts to opted-in customers need Meta-approved message templates, template management and per-recipient delivery tracking; only the opt-in audience count exists.
+- No throttling of repeated wrong coupon codes per customer/IP yet (the generic message limits information but not guessing speed). Planned with edge rate limits (Phase 10).
+- Coupons apply to the whole basket only: no product/category-specific coupons, no customer-targeted or single-person codes, no stacking of two coupons.
+- Points do not expire; no tiers or referral bonus.
+- Refunds of a delivered order are not supported (partial refunds are a deferred item), so points earned on a later-refunded sale are not clawed back, and a coupon on such an order is not re-credited.
+- Admin screens are not built (Phase 8); everything here is API + WhatsApp only.
+- Customer-facing text is English only (other languages fall back) until native-reviewed translations exist.
+- Discount cost is not shown as its own report line: it is already netted out of sales; a "discounts given" report belongs with the dashboard.
+

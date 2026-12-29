@@ -34,7 +34,7 @@ public class OrderService {
     public record ItemView(UUID productId, String sku, String name, BigDecimal quantityBase, String baseUnit, BigDecimal unitPrice, BigDecimal lineTotal, BigDecimal lineTax) {}
     public record OrderView(UUID id, String orderNo, UUID customerId, OrderStatus status, String fulfilmentType, BigDecimal subtotal, BigDecimal taxIncluded,
                             BigDecimal deliveryFee, BigDecimal total, Instant expiresAt, UUID assignedTo, boolean refundRequired, String deliveryAddress,
-                            List<ItemView> items) {}
+                            List<ItemView> items, BigDecimal discountTotal) {}
     public record Summary(UUID id, String orderNo, OrderStatus status, String fulfilmentType, BigDecimal total, Instant createdAt) {}
 
     private final JdbcClient jdbc;
@@ -47,17 +47,22 @@ public class OrderService {
     private final Clock clock;
     private final int paymentWindowMinutes;
     private final ApplicationEventPublisher events;
+    private final DiscountPolicy discounts;
 
     public OrderService(JdbcClient jdbc, CartService carts, CustomerService customers, DeliveryZoneService zones, ReservationService reservations,
-                        FieldCipher cipher, AuditService audit, Clock clock, ApplicationEventPublisher events, @Value("${app.commerce.payment-window-minutes:30}") int paymentWindowMinutes) {
-        this.events = events;
+                        FieldCipher cipher, AuditService audit, Clock clock, ApplicationEventPublisher events, DiscountPolicy discounts, @Value("${app.commerce.payment-window-minutes:30}") int paymentWindowMinutes) {
+        this.events = events; this.discounts = discounts;
         this.jdbc = jdbc; this.carts = carts; this.customers = customers; this.zones = zones; this.reservations = reservations;
         this.cipher = cipher; this.audit = audit; this.clock = clock; this.paymentWindowMinutes = Math.max(5, Math.min(paymentWindowMinutes, 240));
     }
 
     // ------------------------------------------------------------------ checkout
     @Transactional
-    public OrderView checkout(UUID customerId, String fulfilment, UUID addressId, String idempotencyKey) {
+    public OrderView checkout(UUID customerId, String fulfilment, UUID addressId, String idempotencyKey) { return checkout(customerId, fulfilment, addressId, idempotencyKey, null, false); }
+
+    /** @param couponCode optional coupon; @param redeemPoints use loyalty points. Amounts are decided here on the server, never taken from the caller. */
+    @Transactional
+    public OrderView checkout(UUID customerId, String fulfilment, UUID addressId, String idempotencyKey, String couponCode, boolean redeemPoints) {
         UUID store = StoreContext.require();
         if (idempotencyKey == null || idempotencyKey.length() < 8 || idempotencyKey.length() > 100) throw ApiException.badRequest("IDEMPOTENCY_KEY_REQUIRED", "An idempotency key of 8-100 characters is required");
         if (!"PICKUP".equals(fulfilment) && !"DELIVERY".equals(fulfilment)) throw ApiException.badRequest("INVALID_FULFILMENT", "Fulfilment must be PICKUP or DELIVERY");
@@ -84,7 +89,9 @@ public class OrderService {
             delivery = new PricingEngine.Delivery(zone.fee(), zone.minOrder(), zone.freeAbove());
             zoneId = zone.id();
         }
-        var priced = PricingEngine.price(lines, delivery);
+        var undiscounted = PricingEngine.price(lines, delivery);                    // validates minimum order, tax set-up, totals
+        var plan = discounts.plan(new DiscountPolicy.Request(customerId, couponCode, redeemPoints, undiscounted.subtotal(), paidOrderCount(store, customerId) > 0), true);
+        var priced = plan.discount().signum() == 0 ? undiscounted : PricingEngine.price(lines, delivery, plan.discount());
 
         UUID orderId = UUID.randomUUID();
         long seq = jdbc.sql("""
@@ -95,12 +102,12 @@ public class OrderService {
         try {
             jdbc.sql("""
                     INSERT INTO orders(id, store_id, order_no, customer_id, status, fulfilment_type, address_enc, delivery_pincode, zone_id,
-                                       subtotal, tax_included, delivery_fee, total, idempotency_key, expires_at, created_at, updated_at)
-                    VALUES (:id,:s,:no,:c,'PENDING_PAYMENT',:f,:ae,:pin,:z,:sub,:tax,:fee,:tot,:k,:exp,:now,:now)""")
+                                       subtotal, tax_included, delivery_fee, total, discount_total, idempotency_key, expires_at, created_at, updated_at)
+                    VALUES (:id,:s,:no,:c,'PENDING_PAYMENT',:f,:ae,:pin,:z,:sub,:tax,:fee,:tot,:disc,:k,:exp,:now,:now)""")
                     .param("id", orderId).param("s", store).param("no", orderNo).param("c", customerId).param("f", fulfilment)
                     .param("ae", address == null ? null : cipher.encrypt(address.address(), "order.address:" + orderId))
                     .param("pin", address == null ? null : address.pincode()).param("z", zoneId)
-                    .param("sub", priced.subtotal()).param("tax", priced.taxIncluded()).param("fee", priced.deliveryFee()).param("tot", priced.total())
+                    .param("sub", priced.subtotal()).param("tax", priced.taxIncluded()).param("fee", priced.deliveryFee()).param("tot", priced.total()).param("disc", priced.discount())
                     .param("k", idempotencyKey).param("exp", Timestamp.from(now.plus(Duration.ofMinutes(paymentWindowMinutes)))).param("now", Timestamp.from(now)).update();
         } catch (DuplicateKeyException e) {
             throw ApiException.conflict("DUPLICATE_REQUEST", "This checkout is already being processed; retry to fetch the order");
@@ -112,15 +119,16 @@ public class OrderService {
                     Duration.ofMinutes(paymentWindowMinutes + 5), "o-" + HexFormat.of().formatHex(Hashing.sha256(idempotencyKey + l.productId())).substring(0, 32));
             jdbc.sql("""
                     INSERT INTO order_items(id, store_id, order_id, product_id, sku, name, unit_type, quantity, price_unit_qty, unit_price, line_total,
-                                            tax_class, gst_rate, hsn_code, line_tax, reservation_id)
-                    VALUES (:id,:s,:o,:p,:sku,:n,:ut,:q,:puq,:up,:lt,:tc,:gst,:hsn,:ltax,:r)""")
+                                            tax_class, gst_rate, hsn_code, line_tax, line_discount, reservation_id)
+                    VALUES (:id,:s,:o,:p,:sku,:n,:ut,:q,:puq,:up,:lt,:tc,:gst,:hsn,:ltax,:ldisc,:r)""")
                     .param("id", UUID.randomUUID()).param("s", store).param("o", orderId).param("p", l.productId()).param("sku", l.sku()).param("n", l.name())
                     .param("ut", l.unitType()).param("q", l.qtyBase()).param("puq", l.priceUnitQty()).param("up", l.unitPrice()).param("lt", pl.lineTotal())
-                    .param("tc", l.taxClass()).param("gst", l.gstRate()).param("hsn", l.hsnCode()).param("ltax", pl.lineTax()).param("r", res.id()).update();
+                    .param("tc", l.taxClass()).param("gst", l.gstRate()).param("hsn", l.hsnCode()).param("ltax", pl.lineTax()).param("ldisc", pl.lineDiscount()).param("r", res.id()).update();
         }
+        discounts.reserve(orderId, customerId, plan);
         jdbc.sql("DELETE FROM cart_items WHERE store_id=:s AND cart_id IN (SELECT id FROM carts WHERE store_id=:s AND customer_id=:c)").param("s", store).param("c", customerId).update();
         history(store, orderId, null, OrderStatus.PENDING_PAYMENT, "customer:" + customerId, null);
-        audit.record(null, "customer:" + customerId, "ORDER_CREATED", "order", orderId.toString(), Map.of("orderNo", orderNo, "total", priced.total(), "fulfilment", fulfilment));
+        audit.record(null, "customer:" + customerId, "ORDER_CREATED", "order", orderId.toString(), Map.of("orderNo", orderNo, "total", priced.total(), "discount", priced.discount(), "fulfilment", fulfilment));
         return load(store, orderId, true);
     }
 
@@ -276,9 +284,9 @@ public class OrderService {
                 .param("id", UUID.randomUUID()).param("s", store).param("o", orderId).param("f", from == null ? null : from.name()).param("t", to.name())
                 .param("a", actor).param("n", note).param("now", Timestamp.from(clock.instant())).update();
         if (from != to) {
-            var o = jdbc.sql("SELECT order_no, customer_id, fulfilment_type FROM orders WHERE id=:id AND store_id=:s").param("id", orderId).param("s", store)
-                    .query((rs, i) -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)}).single();
-            events.publishEvent(new OrderStatusChanged(store, orderId, o[0], UUID.fromString(o[1]), from, to, o[2]));
+            var o = jdbc.sql("SELECT order_no, customer_id, fulfilment_type, subtotal FROM orders WHERE id=:id AND store_id=:s").param("id", orderId).param("s", store)
+                    .query((rs, i) -> new Object[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4)}).single();
+            events.publishEvent(new OrderStatusChanged(store, orderId, (String) o[0], UUID.fromString((String) o[1]), from, to, (String) o[2], (BigDecimal) o[3]));
         }
     }
 
@@ -301,11 +309,18 @@ public class OrderService {
                 .param("s", store).param("o", id).query((rs, i) -> new ItemView((UUID) rs.getObject(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(5),
                         UnitType.valueOf(rs.getString(4)).baseUnit(), rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8))).list();
         return jdbc.sql("""
-                SELECT id, order_no, customer_id, status, fulfilment_type, subtotal, tax_included, delivery_fee, total, expires_at, assigned_to, refund_required, address_enc
+                SELECT id, order_no, customer_id, status, fulfilment_type, subtotal, tax_included, delivery_fee, total, expires_at, assigned_to, refund_required, address_enc, discount_total
                 FROM orders WHERE id=:id AND store_id=:s""").param("id", id).param("s", store)
                 .query((rs, i) -> new OrderView((UUID) rs.getObject(1), rs.getString(2), (UUID) rs.getObject(3), OrderStatus.valueOf(rs.getString(4)), rs.getString(5),
                         rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getTimestamp(10).toInstant(), (UUID) rs.getObject(11),
-                        rs.getBoolean(12), withAddress && rs.getString(13) != null ? cipher.decrypt(rs.getString(13), "order.address:" + id) : null, items))
+                        rs.getBoolean(12), withAddress && rs.getString(13) != null ? cipher.decrypt(rs.getString(13), "order.address:" + id) : null, items, rs.getBigDecimal(14)))
                 .optional().orElseThrow(() -> ApiException.notFound("Order"));
+    }
+
+    /** Orders the customer has actually paid for (used for "first order" offers). */
+    @Transactional(readOnly = true)
+    long paidOrderCount(UUID store, UUID customerId) {
+        return jdbc.sql("SELECT count(*) FROM orders WHERE store_id=:s AND customer_id=:c AND status IN ('CONFIRMED','PREPARING','READY','OUT_FOR_DELIVERY','DELIVERY_FAILED','DELIVERED','COMPLETED')")
+                .param("s", store).param("c", customerId).query(Long.class).single();
     }
 }

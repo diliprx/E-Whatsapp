@@ -79,3 +79,12 @@ Accepted. A free, offline, deterministic hashing embedder gives typo/variant tol
 
 ## ADR-035: Advisory AI is structurally unable to act
 Accepted. The advisor's output type is an intent enum plus a sanitised search phrase. The `ai` package depends on nothing of the shop (ArchUnit), input is redacted, output re-validated, failures ignored, and the suggestion is re-run through server search with customer confirmation. Default is no advisor.
+
+---
+
+## ADR-036: Discounts are decided before an order is frozen, through a port
+Accepted. A discount lowers the order's goods total (`subtotal`) at checkout, and is recorded separately (`discount_total`, `line_discount`) so the list price stays derivable. Everything downstream (GST, ledger posting, COGS, margins, payment amount) therefore works unchanged on the real sale, and no after-the-fact adjustment entries are needed. The order module calls a `DiscountPolicy` port; the `promotion` module implements it and reacts to order status events inside the same transaction (BEFORE_COMMIT), so an order change and its coupon/points effect commit or fail together. Rejected alternative: keep full-price subtotal and post a separate discount expense at payment (more ledger lines, and every report would have to net it).
+
+## ADR-037: Loyalty points are earned on delivery, spent at checkout
+Accepted. Spending at checkout (and restoring on cancel/expiry) prevents the same points funding two open orders; earning only when goods are handed over avoids rewarding orders that are later cancelled. A database CHECK and a unique-per-order ledger index are the final guard, not application code alone.
+

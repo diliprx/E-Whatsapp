@@ -36,6 +36,9 @@ public class ConversationEngine {
     private static final Set<String> HELP = Set.of("help", "?", "commands");
     private static final Set<String> HUMAN = Set.of("agent", "human", "person", "support", "staff", "call me", "talk to agent");
     private static final Set<String> STOP = Set.of("stop", "unsubscribe", "stop promotions");
+    private static final Set<String> SUBSCRIBE = Set.of("subscribe", "start promotions", "join offers");
+    /** "checkout", optionally followed by a coupon code and/or the word POINTS (e.g. "checkout save10 points"). */
+    private static final Pattern CHECKOUT_OPTIONS = Pattern.compile("^(checkout) ((?:[a-z0-9]{4,20}|points|redeem)(?: (?:[a-z0-9]{4,20}|points|redeem))?)$");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM, h:mm a").withZone(ZoneId.of("Asia/Kolkata"));
     private static final int UNKNOWN_BEFORE_HANDOVER = 3;
 
@@ -49,10 +52,11 @@ public class ConversationEngine {
     private final WhatsAppProperties props;
     private final SearchService fuzzy;
     private final AdvisorGuard advisor;
+    private final com.freshmart.promotion.PromotionService promotions;
 
     public ConversationEngine(Msg msg, CatalogueService catalogue, CartService carts, OrderService orders, PaymentService payments, CustomerService customers,
-                              DeliveryZoneService zones, WhatsAppProperties props, SearchService fuzzy, AdvisorGuard advisor) {
-        this.fuzzy = fuzzy; this.advisor = advisor;
+                              DeliveryZoneService zones, WhatsAppProperties props, SearchService fuzzy, AdvisorGuard advisor, com.freshmart.promotion.PromotionService promotions) {
+        this.fuzzy = fuzzy; this.advisor = advisor; this.promotions = promotions;
         this.msg = msg; this.catalogue = catalogue; this.carts = carts; this.orders = orders; this.payments = payments; this.customers = customers; this.zones = zones; this.props = props;
     }
 
@@ -80,10 +84,14 @@ public class ConversationEngine {
         String t = text.toLowerCase(Locale.ROOT).trim().replaceAll("\\s+", " ");
         if (t.isEmpty()) { x.out.add(msg.get(x.lang, "greeting")); return; }
         if (STOP.contains(t)) { customers.withdrawMarketingConsent(cust); x.out.add(msg.get(x.lang, "stop_ack")); return; }
+        if (SUBSCRIBE.contains(t)) { customers.grantMarketingConsent(cust); x.out.add(msg.get(x.lang, "subscribe_ack")); return; }
+        if (t.equals("points") || t.equals("my points")) { points(x, cust); return; }
         if (HUMAN.contains(t)) { handover(x, "handover_ack"); return; }
         if (t.startsWith("lang ")) { language(x, cust, t.substring(5).trim()); return; }
         if (GREET.contains(t)) { reset(x); x.out.add(msg.get(x.lang, "greeting")); return; }
         if (HELP.contains(t)) { x.out.add(msg.get(x.lang, "help")); return; }
+        var opt = CHECKOUT_OPTIONS.matcher(t);
+        if (opt.matches()) { startCheckout(x, cust, opt.group(2)); return; }
         switch (t) {
             case "cart" -> { showCart(x, cust); return; }
             case "clear", "clear cart" -> { carts.clear(cust); reset(x); x.out.add(msg.get(x.lang, "cart_cleared")); return; }
@@ -216,11 +224,16 @@ public class ConversationEngine {
     }
 
     // ------------------------------------------------------------------ checkout
-    private void startCheckout(Ctx x, UUID cust) {
+    private void startCheckout(Ctx x, UUID cust) { startCheckout(x, cust, ""); }
+
+    private void startCheckout(Ctx x, UUID cust, String options) {
         if (carts.view(cust).lines().isEmpty()) { x.out.add(msg.get(x.lang, "cart_empty")); return; }
         long open = orders.openUnpaidCount(cust);
         if (open >= props.maxOpenUnpaidOrders()) { x.out.add(msg.get(x.lang, "too_many_open", "n", String.valueOf(open))); return; }   // stock-hold abuse cap
         x.data = new HashMap<>();
+        for (String w : options.isBlank() ? new String[0] : options.split(" ")) {
+            if (w.equals("points") || w.equals("redeem")) x.data.put("points", true); else x.data.put("coupon", w.toUpperCase(Locale.ROOT));
+        }
         x.state = "CHOOSING_FULFILMENT";
         x.out.add(msg.get(x.lang, "choose_fulfilment"));
     }
@@ -247,10 +260,13 @@ public class ConversationEngine {
     }
 
     private void place(Ctx x, UUID cust, String fulfilment, UUID addr, String wamid) {
-        var o = orders.checkout(cust, fulfilment, addr, "wa-" + wamid);               // idempotent per inbound message: webhook retries cannot create two orders
+        String coupon = x.data == null ? null : (String) x.data.get("coupon");
+        boolean usePoints = x.data != null && Boolean.TRUE.equals(x.data.get("points"));
+        var o = orders.checkout(cust, fulfilment, addr, "wa-" + wamid, coupon, usePoints);               // idempotent per inbound message: webhook retries cannot create two orders
         reset(x);
         String pay = props.upiId() == null || props.upiId().isBlank() ? msg.get(x.lang, "pay_manual") : msg.get(x.lang, "pay_upi", "total", o.total().toPlainString(), "upi", props.upiId());
-        x.out.add(msg.get(x.lang, "order_placed", "no", o.orderNo(), "subtotal", o.subtotal().toPlainString(), "fee", o.deliveryFee().toPlainString(), "total", o.total().toPlainString(),
+        String disc = o.discountTotal().signum() > 0 ? msg.get(x.lang, "order_discount", "amount", o.discountTotal().toPlainString()) : "";
+        x.out.add(msg.get(x.lang, "order_placed", "no", o.orderNo(), "disc", disc, "subtotal", o.subtotal().toPlainString(), "fee", o.deliveryFee().toPlainString(), "total", o.total().toPlainString(),
                 "pay", pay, "until", TIME.format(o.expiresAt())));
     }
 
@@ -261,6 +277,12 @@ public class ConversationEngine {
         if (pending.isEmpty()) { x.out.add(msg.get(x.lang, "claim_no_order")); return; }
         payments.submitClaim(cust, pending.get().id(), "UPI", r);                    // a CLAIM only: staff verify against the bank record
         x.out.add(msg.get(x.lang, "claim_ok"));
+    }
+
+    private void points(Ctx x, UUID cust) {
+        int bal = promotions.balance(cust);
+        x.out.add(msg.get(x.lang, "points_balance", "points", String.valueOf(bal), "value", promotions.pointValue().multiply(java.math.BigDecimal.valueOf(bal)).toPlainString(),
+                "per", String.valueOf(promotions.rupeesPerPoint())));
     }
 
     private void status(Ctx x, UUID cust) {
